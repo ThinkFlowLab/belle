@@ -9,6 +9,7 @@ tools and its permission rail, so nothing here serves a tool.
 import asyncio
 import logging
 import time
+import uuid
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -19,7 +20,10 @@ from jiuwenswarm.extensions.sdk.permission_options import REJECT, is_keep_planni
 from jiuwenswarm.extensions.sdk.workspace_paths import get_agent_sessions_dir
 
 from belle_agent.backend import (
+    CATALOG_EXPERTS,
     CATALOG_MODELS,
+    CATALOG_SKILLS,
+    CATALOG_SUBAGENTS,
     DUPLICATE,
     EVENT_FAILED,
     EVENT_INTERRUPTED,
@@ -36,6 +40,7 @@ from belle_agent.backend import (
     OP_CATALOG,
     Answer,
     BackendCapabilities,
+    BackendError,
     Catalog,
     PeekHistoryPart,
     Question,
@@ -68,6 +73,12 @@ APPROVAL_SOURCES = frozenset({"confirm_interrupt", "permission_interrupt", "evol
 MAX_SEEN_REQUESTS = 4096
 
 Route = Callable[[Message], Awaitable[None]]
+#: The AgentServer request behind each catalog kind: its method, its parameters and the reply field that lists it.
+CATALOG_REQUESTS: Mapping[str, tuple[ReqMethod, dict[str, Any], str]] = {
+    CATALOG_SKILLS: (ReqMethod.SKILLS_LIST, {}, "skills"),
+    CATALOG_EXPERTS: (ReqMethod.AGENT_TEMPLATES_LIST, {"filter": "local"}, "templates"),
+    CATALOG_SUBAGENTS: (ReqMethod.SUBAGENTS_LIST, {}, "subagents"),
+}
 #: Reads a JiuwenSwarm question's options: each label and the value its answer sends.
 _PRESENTER = QuestionPresenter(action_id_prefix="", option_style=lambda intent, value: "", logger=logger)
 
@@ -176,6 +187,8 @@ class JiuwenSwarmTurns:
         self._session_id = session_id
         self._running: dict[str, _Running] = {}
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
+        #: The requests that wait for one reply, such as a catalog, by request id.
+        self._replies: dict[str, asyncio.Future[Message]] = {}
 
     def capabilities(self) -> BackendCapabilities:
         """What a turn here applies and reports."""
@@ -190,13 +203,42 @@ class JiuwenSwarmTurns:
             }),
             reports=frozenset({EVENT_TEXT_DELTA, EVENT_STEP, EVENT_TOOL_CALLED, EVENT_TOOL_RESULT,
                                EVENT_SUBAGENT_UPDATE}),
-            catalog=frozenset({CATALOG_MODELS}),
+            catalog=frozenset({CATALOG_MODELS, *CATALOG_REQUESTS}),
             scheduler="jiuwenswarm",
         )
 
     async def catalog(self) -> Catalog:
-        """The models JiuwenSwarm's configuration names. Its skills and experts are the AgentServer's to list."""
-        return Catalog(models=self._models())
+        """The models JiuwenSwarm's configuration names, and the skills, experts and subagents the AgentServer lists."""
+        skills, experts, subagents = await asyncio.gather(*(self._listed(kind) for kind in CATALOG_REQUESTS))
+        return Catalog(
+            skills=tuple(item for item in skills if isinstance(item, Mapping)),
+            # The host lists an expert by name. The AgentServer lists each template, installed or not.
+            experts=tuple(
+                name for item in experts if isinstance(item, Mapping) and item.get("installed") is True
+                if (name := str(item.get("packageName") or item.get("id") or "").strip())
+            ),
+            subagents=tuple(item for item in subagents if isinstance(item, str)),
+            models=self._models(),
+        )
+
+    async def _listed(self, kind: str) -> list[Any]:
+        """Ask the AgentServer for one catalog kind, and return its entries."""
+        method, params, key = CATALOG_REQUESTS[kind]
+        request_id = f"{self._channel}-catalog-{uuid.uuid4().hex}"
+        reply: asyncio.Future[Message] = asyncio.get_running_loop().create_future()
+        self._replies[request_id] = reply
+        try:
+            await self._route(Message(
+                id=request_id, type="req", channel_id=self._channel, session_id=None, params=dict(params),
+                timestamp=time.time(), ok=True, req_method=method, is_stream=False, metadata={},
+            ))
+            msg = await reply
+        finally:
+            del self._replies[request_id]
+        listed = msg.payload.get(key) if isinstance(msg.payload, Mapping) else None
+        if not msg.ok or not isinstance(listed, list):
+            raise BackendError(f"JiuwenSwarm did not list its {kind}: {method.value} answered no {key} list")
+        return listed
 
     async def start(self, tools: ToolHost) -> None:
         """Nothing to start: the AgentServer serves the tools, and the Gateway is running."""
@@ -268,6 +310,10 @@ class JiuwenSwarmTurns:
     def deliver(self, msg: Message) -> bool:
         """Take an event of a running turn. Return whether one of them owns it."""
         request_id = str(msg.id or "")
+        if (reply := self._replies.get(request_id)) is not None:
+            if msg.type == "res" and not reply.done():
+                reply.set_result(msg)
+            return True
         running = next((turn for turn in self._running.values()
                         if request_id in turn.ids and msg.session_id == self._session_id(turn.request.conversation)), None)
         if running is None:

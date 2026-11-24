@@ -20,6 +20,7 @@ from belle_agent.backend import (
     EVENT_TOOL_RESULT,
     NOT_ANSWERED,
     Answer,
+    BackendError,
     TurnRequest,
     TurnScope,
 )
@@ -289,3 +290,54 @@ async def test_identical_request_ids_in_different_conversations_keep_their_own_e
         await asyncio.gather(*pending, return_exceptions=True)
         await first.aclose()
         await second.aclose()
+
+
+def reply(request_id: str, payload: dict, *, ok: bool = True) -> Message:
+    return Message(id=request_id, type="res", channel_id="mattermost", session_id=None, params={},
+                   timestamp=time.time(), ok=ok, payload=payload)
+
+
+CATALOG_REPLIES = {
+    ReqMethod.SKILLS_LIST: {"skills": [{"name": "notes", "installed": True}, "not-a-skill"]},
+    ReqMethod.AGENT_TEMPLATES_LIST: {"templates": [
+        {"packageName": "helper", "installed": True}, {"id": "absent", "installed": False}, {"installed": True},
+    ]},
+    ReqMethod.SUBAGENTS_LIST: {"subagents": ["researcher", {"name": "not-a-name"}]},
+}
+
+
+async def catalog_requests(gateway: Gateway, turns: JiuwenSwarmTurns):
+    """A catalog read whose three requests have reached the Gateway."""
+    reading = asyncio.ensure_future(turns.catalog())
+    while len(gateway.routed) < 3:
+        await asyncio.sleep(0)
+    return reading
+
+
+async def test_the_catalog_lists_what_the_agent_server_answers() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
+    assert turns.capabilities().catalog == {"models", "skills", "experts", "subagents"}
+    reading = await catalog_requests(gateway, turns)
+    for sent in gateway.routed:
+        assert (sent.type, sent.is_stream, sent.session_id) == ("req", False, None)
+        assert turns.deliver(reply(sent.id, CATALOG_REPLIES[sent.req_method]))
+    templates = next(sent for sent in gateway.routed if sent.req_method == ReqMethod.AGENT_TEMPLATES_LIST)
+    assert templates.params == {"filter": "local"}
+    catalog = await reading
+    assert catalog.skills == ({"name": "notes", "installed": True},)
+    assert (catalog.experts, catalog.subagents, catalog.models) == (("helper",), ("researcher",), ConfiguredModels(("deep",)))
+    # A reply settles its request once. A late copy belongs to no request.
+    assert not turns.deliver(reply(gateway.routed[0].id, {}))
+
+
+async def test_a_catalog_that_the_agent_server_refuses_is_an_error() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    reading = await catalog_requests(gateway, turns)
+    for sent in gateway.routed:
+        refused = sent.req_method == ReqMethod.SUBAGENTS_LIST
+        turns.deliver(reply(sent.id, {"error": "no"} if refused else CATALOG_REPLIES[sent.req_method], ok=not refused))
+    with pytest.raises(BackendError, match="did not list its subagents"):
+        await reading
+
