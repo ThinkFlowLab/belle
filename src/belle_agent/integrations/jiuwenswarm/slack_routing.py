@@ -22,6 +22,7 @@ from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
 )
 from belle_agent.platforms.slack.history_policy import audience_metadata
 from belle_agent.platforms.slack.identity import slack_team_id_from_session
+from belle_agent.turn_policy import conversation_key
 
 logger = logging.getLogger(__name__)
 
@@ -88,13 +89,11 @@ def slack_session_id(
     *, team_id: str, channel_id: str, user_id: str, root_thread_ts: str,
     is_dm: bool, channel_wide: bool = False,
 ) -> str:
-    """Build JiuwenSwarm's Slack session ID for a DM, thread, or channel."""
-    team = str(team_id or "").strip()
-    if not team:
-        return ""
-    if is_dm:
-        return f"slack_{team}_{channel_id}_{user_id}"
-    return f"slack_{team}_{channel_id}" if channel_wide else f"slack_{team}_{channel_id}_{root_thread_ts}"
+    """Build JiuwenSwarm's Slack session ID for a DM, thread, or channel: the host's conversation key."""
+    return conversation_key(
+        platform=SLACK_CHANNEL_ID, workspace=team_id, conversation=channel_id, sender=user_id,
+        thread=root_thread_ts, direct=is_dm, shared_session=channel_wide,
+    )
 
 
 def validate_belle_slack_startup(enabled_workspaces: list[Any]) -> None:

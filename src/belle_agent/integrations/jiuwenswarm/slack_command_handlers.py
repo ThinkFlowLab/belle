@@ -9,6 +9,7 @@ from typing import Any
 
 from jiuwenswarm.extensions.sdk.host_types import Message, ReqMethod
 
+from belle_agent.integrations.jiuwenswarm.channel_turns import CATALOG_REQUESTS
 from belle_agent.integrations.jiuwenswarm.config import configured_models, slack_agent_request_params
 from belle_agent.integrations.jiuwenswarm.slack_routing import slack_session_id
 from belle_agent.models import ConfiguredModels
@@ -23,12 +24,6 @@ logger = logging.getLogger("belle_agent.integrations.jiuwenswarm.slack_channel")
 _SLASH_AGENT_TIMEOUT_SECONDS = 30.0
 _STATUS_AGENT_TIMEOUT_SECONDS = 8.0
 _MAX_SIDE_SESSIONS = 512
-# The runtime request behind each catalog a command reads: its method, the reply field and its parameters.
-_CATALOG_REQUESTS: dict[str, tuple[ReqMethod, str, dict[str, Any] | None]] = {
-    "skills": (ReqMethod.SKILLS_LIST, "skills", None),
-    "experts": (ReqMethod.AGENT_TEMPLATES_LIST, "templates", {"filter": "local"}),
-    "subagents": (ReqMethod.SUBAGENTS_LIST, "subagents", None),
-}
 
 
 class SlackCommandsMixin(command_ui.SlackCommandInteractions):
@@ -214,7 +209,7 @@ class SlackCommandsMixin(command_ui.SlackCommandInteractions):
         kind: str,
     ) -> tuple[list[Any] | None, dict[str, str | list[str]], bool]:
         """Ask the runtime for one catalog: ``skills``, ``experts`` or ``subagents``."""
-        method, field, params = _CATALOG_REQUESTS[kind]
+        method, params, field = CATALOG_REQUESTS[kind]
         chat_type = self._conversation_chat_type(invocation.channel_id)
         scoped = self._slash_scoped_params(
             invocation.channel_id, invocation.user_id, chat_type, self._identity.team_id
