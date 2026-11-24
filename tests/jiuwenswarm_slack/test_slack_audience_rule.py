@@ -4,23 +4,23 @@ import asyncio
 import json
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
 import yaml
-from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
+from slack_fakes import FakeSlackError as _FakeSlackError
+
+from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
+    METADATA_ORIGIN_KEY,
+    ORIGIN_CRON_JOB,
+    slack_post_request_metadata,
+)
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit, SlackPostToolkit
 from belle_agent.platforms.slack.history_policy import (
     KEY_ENFORCE_AUDIENCE,
     METADATA_ASKER_KEY,
     METADATA_ENFORCE_AUDIENCE_KEY,
 )
-
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
-from belle_agent.integrations.jiuwenswarm.slack_post import (
-    POST_MESSAGE,
-    SlackPostToolkit,
-    slack_post_request_metadata,
-)
-from slack_fakes import FakeSlackError as _FakeSlackError
+from belle_agent.platforms.slack.post import POST_MESSAGE
 
 _BOT = "U0BOT"
 _ASKER = "U0ASKER"

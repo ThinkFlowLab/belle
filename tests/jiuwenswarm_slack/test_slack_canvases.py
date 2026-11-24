@@ -8,21 +8,19 @@ import jiuwenswarm.common.config as config_module
 import pytest
 from slack_fakes import RecordingSlackClient
 
-from belle_agent.integrations.jiuwenswarm.slack_canvases import (
-    ACCESS_LEVELS,
-    CANVAS_TOOL_NAMES,
-    MAX_CONTENT_CHARS,
-    MAX_MARKDOWN_CHARS,
-    SECTION_TYPES,
-    SlackCanvasToolkit,
+from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
+    METADATA_ORIGIN_KEY,
+    ORIGIN_CRON_JOB,
     slack_canvas_request_metadata,
 )
-from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackCanvasToolkit
+from belle_agent.platforms.slack.canvases import CANVAS_TOOL_NAMES, MAX_CONTENT_CHARS, MAX_MARKDOWN_CHARS, SECTION_TYPES
 from belle_agent.platforms.slack.history import SlackWorkspaceClients
 from belle_agent.platforms.slack.history_policy import (
     METADATA_ENFORCE_AUDIENCE_KEY,
     METADATA_TEAM_KEY,
 )
+from belle_agent.platforms.slack.json_toolkit import ACCESS_LEVELS
 
 _CANVAS = "F1234ABCD"
 _CHAT = "C000000AAAA"

@@ -29,20 +29,21 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import jiuwenswarm.common.config as config_module
 import pytest
+from slack_fakes import FakeSlackServerError as _FakeSlackError
+from slack_log_capture import captured_logs as _captured
+
+from belle_agent.integrations.jiuwenswarm import slack_toolkits
+from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit
 from belle_agent.platforms.slack import file_transfer
 from belle_agent.platforms.slack import history as belle_history
+from belle_agent.platforms.slack import history as slack_history
 from belle_agent.platforms.slack.history import SlackWorkspaceClients as BelleWorkspaceClients
-from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
 from belle_agent.platforms.slack.history_policy import (
     METADATA_ENFORCE_AUDIENCE_KEY,
 )
-
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm import slack_history
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
-from slack_fakes import FakeSlackServerError as _FakeSlackError
-from slack_log_capture import captured_logs as _captured
 
 _LOGGER_NAME = SlackHistoryToolkit.download_slack_file.__module__
 
@@ -350,7 +351,7 @@ def transfers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Transfers:
             )
 
     monkeypatch.setattr(file_transfer.httpx, "AsyncClient", _FakeAsyncClient)
-    monkeypatch.setattr(slack_history, "get_agent_sessions_dir", lambda: tmp_path)
+    monkeypatch.setattr(slack_toolkits, "get_agent_sessions_dir", lambda: tmp_path)
     monkeypatch.setattr(file_transfer, "resolve_validated_addresses", lambda *_: ("93.184.216.34",))
     return requests
 

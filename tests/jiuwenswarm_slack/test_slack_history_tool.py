@@ -6,14 +6,16 @@ from collections import defaultdict
 from contextvars import ContextVar
 from typing import Any
 
-import pytest
-from belle_agent.platforms.slack import history as belle_history
-
 import jiuwenswarm.common.config as config_module
-import belle_agent.platforms.slack.rich_text_walk as slack_rich_text
-from belle_agent.integrations.jiuwenswarm import slack_history
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
+import pytest
 from slack_card_rules import CANONICAL_CARD_SENTENCES
+
+import belle_agent.platforms.slack.rich_text_walk as slack_rich_text
+from belle_agent.integrations.jiuwenswarm import slack_toolkits
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit
+from belle_agent.platforms.slack import history as belle_history
+from belle_agent.platforms.slack import history as slack_history
+from belle_agent.platforms.slack import rich_text_walk
 
 
 class _FakeClient:
@@ -1781,7 +1783,7 @@ async def test_configured_bound_caps_a_call_that_asks_for_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        slack_history,
+        slack_toolkits,
         "load_belle_config",
         lambda: {"platforms": {"slack": {"history_max_messages": 3}}},
     )
@@ -1810,7 +1812,7 @@ async def test_a_caller_cannot_ask_for_more_than_the_deployment_allows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        slack_history,
+        slack_toolkits,
         "load_belle_config",
         lambda: {"platforms": {"slack": {"history_max_messages": 3}}},
     )
@@ -1872,11 +1874,11 @@ def test_tool_config_uses_belle_bounds_and_host_connection(
         },
     )
     monkeypatch.setattr(
-        slack_history,
+        slack_toolkits,
         "load_belle_config",
         lambda: {"platforms": {"slack": {"history_max_messages": 3}}},
     )
-    assert slack_history._slack_tool_config() == {
+    assert slack_toolkits._slack_tool_config() == {
         "bot_token": "host-token", "history_max_messages": 3
     }
 
@@ -1890,11 +1892,11 @@ def test_belle_tool_config_prefers_its_token(
         lambda: {"channels": {"slack": {"bot_token": "host-token"}}},
     )
     monkeypatch.setattr(
-        slack_history,
+        slack_toolkits,
         "load_belle_config",
         lambda: {"platforms": {"slack": {"bot_token": "other-token"}}},
     )
-    assert slack_history._slack_tool_config()["bot_token"] == "other-token"
+    assert slack_toolkits._slack_tool_config()["bot_token"] == "other-token"
 
 
 # ---------------------------------------------------------------------------
@@ -1909,7 +1911,7 @@ def test_belle_tool_config_prefers_its_token(
 
 
 def test_both_slack_tools_run_the_same_redaction_pass() -> None:
-    from belle_agent.integrations.jiuwenswarm import slack_search
+    from belle_agent.platforms.slack import search as slack_search
 
     assert slack_search.redact_credentials is slack_history.redact_credentials
 
@@ -3083,7 +3085,7 @@ async def test_the_lookup_budget_is_spent_on_authors_before_reactors() -> None:
 async def test_block_text_cut_by_the_string_bound_says_it_was_cut() -> None:
     blocks = [
         {"type": "section", "text": {"type": "mrkdwn", "text": f"line {index}"}}
-        for index in range(slack_history.MAX_RICH_TEXT_STRINGS + 5)
+        for index in range(rich_text_walk.MAX_RICH_TEXT_STRINGS + 5)
     ]
 
     result = await _history_with(
@@ -3093,14 +3095,14 @@ async def test_block_text_cut_by_the_string_bound_says_it_was_cut() -> None:
     message = result["messages"][0]
     assert message["block_text_truncated"] is True
     assert len(message["block_text"].splitlines()) == (
-        slack_history.MAX_RICH_TEXT_STRINGS
+        rich_text_walk.MAX_RICH_TEXT_STRINGS
     )
 
 
 @pytest.mark.asyncio
 async def test_attachment_text_cut_by_the_depth_bound_says_it_was_cut() -> None:
     buried: dict[str, Any] = {"text": "the readable line"}
-    for _ in range(slack_history.MAX_RICH_TEXT_DEPTH + 2):
+    for _ in range(rich_text_walk.MAX_RICH_TEXT_DEPTH + 2):
         buried = {"nested": buried}
 
     result = await _history_with(

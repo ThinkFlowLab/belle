@@ -1598,7 +1598,7 @@ async def test_a_member_turn_is_not_stamped_with_slacks_one_letter_code() -> Non
     # as slack_channel_type it reached read_slack_conversation, which refuses an
     # origin type it does not recognise -- so the history tool was unusable
     # inside exactly the turns that most needed to look at the room.
-    from belle_agent.integrations.jiuwenswarm import slack_history
+    from belle_agent.platforms.slack import history as slack_history
 
     channel, received = _turn_channel({"member": "turn"})
     await channel._route_message_event(_stated_message(), _BODY)

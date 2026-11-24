@@ -29,18 +29,18 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-import pytest
 import jiuwenswarm
+import jiuwenswarm.common.config as config_module
+import pytest
+from slack_fakes import FakeSlackServerError as _FakeSlackError
+from slack_log_capture import captured_logs as _captured
+
 from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit
+from belle_agent.platforms.slack import history as slack_history
 from belle_agent.platforms.slack.history_policy import (
     METADATA_ENFORCE_AUDIENCE_KEY,
 )
-
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm import slack_history
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
-from slack_fakes import FakeSlackServerError as _FakeSlackError
-from slack_log_capture import captured_logs as _captured
 
 # History reads log from Belle, not from the JiuwenSwarm adapter.
 _LOGGER_NAME = SlackHistoryToolkit.read_slack_conversation.__module__

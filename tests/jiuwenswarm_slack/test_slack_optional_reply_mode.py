@@ -72,32 +72,15 @@ import time
 from pathlib import Path
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
+import yaml
+from jiuwenswarm.common.schema.message import EventType, Message
+from jiuwenswarm.gateway.channel_manager.base import RobotMessageRouter
 
 from belle_agent.integrations.jiuwenswarm import config as belle_config
-from belle_agent.integrations.jiuwenswarm.config import describe_post_tool_reachability
-from belle_agent.platforms.slack import config as slack_config
-from belle_agent.platforms.slack.config import OPTIONAL_REPLY_MODE_WORDS, resolve_optional_reply_mode
-import yaml
-
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm.slack_post import (
-    POST_MESSAGE,
-    SlackPostToolkit,
-)
-from jiuwenswarm.common.schema.message import EventType, Message
-from belle_agent.scopes import LEVEL_DENY, REPLY_OPTIONAL, compile_scopes
-from belle_agent.platforms.slack.history_policy import (
-    METADATA_WRITE_TARGET_REQUIRED_KEY,
-)
-from belle_agent.silence import (
-    REPLY_OPTIONAL_KEY,
-    NO_REPLY_SENTINEL,
-    SILENCE_UNSTORED_KEY,
-)
-from belle_agent.platforms.slack.scoped_config import apply_scopes_to_slack_overrides
-from jiuwenswarm.gateway.channel_manager.base import RobotMessageRouter
 from belle_agent.integrations.jiuwenswarm import slack_channel as slack_connect
+from belle_agent.integrations.jiuwenswarm.config import describe_post_tool_reachability
 from belle_agent.integrations.jiuwenswarm.slack_channel import (
     KEY_OPTIONAL_REPLY_MODE,
     NO_REPLY_INSTRUCTION,
@@ -108,7 +91,25 @@ from belle_agent.integrations.jiuwenswarm.slack_channel import (
     normalize_optional_reply_mode,
     post_tool_instruction,
 )
-from belle_agent.platforms.slack.config import OPTIONAL_REPLY_MODE_DEFAULT, OPTIONAL_REPLY_SENTINEL
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackPostToolkit
+from belle_agent.platforms.slack import config as slack_config
+from belle_agent.platforms.slack.config import (
+    OPTIONAL_REPLY_MODE_DEFAULT,
+    OPTIONAL_REPLY_MODE_WORDS,
+    OPTIONAL_REPLY_SENTINEL,
+    resolve_optional_reply_mode,
+)
+from belle_agent.platforms.slack.history_policy import (
+    METADATA_WRITE_TARGET_REQUIRED_KEY,
+)
+from belle_agent.platforms.slack.post import POST_MESSAGE
+from belle_agent.platforms.slack.scoped_config import apply_scopes_to_slack_overrides
+from belle_agent.scopes import LEVEL_DENY, REPLY_OPTIONAL, compile_scopes
+from belle_agent.silence import (
+    NO_REPLY_SENTINEL,
+    REPLY_OPTIONAL_KEY,
+    SILENCE_UNSTORED_KEY,
+)
 
 ASKER = "U0ASKER001"
 BOT = "U0BOTUSER0"

@@ -18,9 +18,7 @@ from openjiuwen.harness.rails.interrupt.interrupt_base import (
     InterruptDecision,
 )
 
-from belle_agent.integrations.jiuwenswarm.slack_post import (
-    WIDENING_TOOL_NAMES,
-)
+from belle_agent.platforms.slack.post import WIDENING_TOOL_NAMES
 
 logger = logging.getLogger(__name__)
 

@@ -7,31 +7,33 @@ other's. These tests pin that, and pin the case the design turns on: a
 scheduled run has no inbound event, so it never gets the tool.
 """
 
+from collections.abc import Callable
 from contextvars import Context
 from types import SimpleNamespace
-from collections.abc import Callable
 from typing import Any
 
 import pytest
-
-from belle_agent.integrations.jiuwenswarm import slack_routing, slack_runtime_tools
-
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
-from belle_agent.integrations.jiuwenswarm.slack_search import (
-    SLACK_ACTION_TOKEN_KEY,
-    SlackSearchToolkit,
-)
-from belle_agent.platforms.slack.history_policy import (
-    METADATA_ENFORCE_AUDIENCE_KEY,
-)
 from jiuwenswarm.server.runtime.agent_adapter import interface_deep as interface_module
 from slack_runtime_test_helpers import (
     SlackRuntimeAbilityManager as _FakeAbilityManager,
+)
+from slack_runtime_test_helpers import (
     SlackRuntimeResourceManager as _FakeResourceManager,
+)
+from slack_runtime_test_helpers import (
     fake_belle_plugin_loader,
     make_slack_runtime_adapter,
+)
+from slack_runtime_test_helpers import (
     update_slack_runtime_tools as _update_tools,
 )
+
+from belle_agent.integrations.jiuwenswarm import slack_routing, slack_runtime_tools
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit, SlackSearchToolkit
+from belle_agent.platforms.slack.history_policy import (
+    METADATA_ENFORCE_AUDIENCE_KEY,
+)
+from belle_agent.platforms.slack.search import SLACK_ACTION_TOKEN_KEY
 
 
 def _card_name(toolkit: Any, func: Callable[..., Any]) -> str:
@@ -173,7 +175,7 @@ def _predicate(*, enabled: bool) -> Callable[..., dict[str, Any]]:
     token conditions real; only the operator toggle -- which would otherwise
     read the machine's config file -- is fixed.
     """
-    from belle_agent.integrations.jiuwenswarm import slack_search
+    from belle_agent.integrations.jiuwenswarm import slack_toolkits as slack_search
 
     def predicate(
         channel_id: str | None, metadata: dict[str, Any] | None

@@ -13,13 +13,11 @@ import asyncio
 import json
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
 from slack_fakes import FakeSlackError as _FakeSlackError
 
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm.slack_bookmarks import (
-    SlackBookmarkToolkit,
-)
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackBookmarkToolkit
 
 _CHAT = "C-ROOM"
 _BOOKMARK = "Bk01ABCDEF"

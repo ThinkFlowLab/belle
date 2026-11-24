@@ -22,19 +22,15 @@ import json
 from collections import defaultdict
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
 
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm.slack_bookmarks import (
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import (
     SlackBookmarkToolkit,
-)
-from belle_agent.integrations.jiuwenswarm.slack_history import (
     SlackHistoryToolkit,
-    SlackWorkspaceClients,
-)
-from belle_agent.integrations.jiuwenswarm.slack_pins import SlackPinToolkit
-from belle_agent.integrations.jiuwenswarm.slack_reactions import (
+    SlackPinToolkit,
     SlackReactionToolkit,
+    SlackWorkspaceClients,
 )
 from belle_agent.platforms.slack.history_policy import (
     METADATA_ENFORCE_AUDIENCE_KEY,
@@ -158,7 +154,7 @@ def two_installs() -> _Slack:
 
 
 def _configured(monkeypatch: pytest.MonkeyPatch, slack: Any) -> None:
-    from belle_agent.integrations.jiuwenswarm import slack_history
+    from belle_agent.integrations.jiuwenswarm import slack_toolkits
 
     host = {key: value for key, value in slack.items() if key != "workspaces"}
     belle = {"enforce_audience": True}
@@ -167,7 +163,7 @@ def _configured(monkeypatch: pytest.MonkeyPatch, slack: Any) -> None:
     monkeypatch.setattr(
         config_module, "get_config", lambda: {"channels": {"slack": host}}
     )
-    monkeypatch.setattr(slack_history, "load_belle_config", lambda: {"platforms": {"slack": belle}})
+    monkeypatch.setattr(slack_toolkits, "load_belle_config", lambda: {"platforms": {"slack": belle}})
 
 
 def _metadata(team: str | None = None, **overrides: Any) -> dict[str, Any]:

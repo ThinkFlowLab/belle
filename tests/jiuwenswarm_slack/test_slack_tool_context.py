@@ -5,17 +5,14 @@ from typing import Any
 
 import pytest
 
-from belle_agent.integrations.jiuwenswarm.slack_bookmarks import (
-    slack_bookmark_request_metadata,
-)
-from belle_agent.integrations.jiuwenswarm.slack_pins import (
-    slack_pin_request_metadata,
-)
 from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
+    METADATA_ORIGIN_KEY,
+    ORIGIN_CRON_JOB,
     runtime_slack_metadata,
+    slack_bookmark_request_metadata,
+    slack_pin_request_metadata,
     slack_tool_request_metadata,
 )
-from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
 
 
 def test_runtime_metadata_uses_a_copy_without_a_provider() -> None:

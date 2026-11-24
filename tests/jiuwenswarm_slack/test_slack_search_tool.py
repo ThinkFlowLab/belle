@@ -18,16 +18,17 @@ import jiuwenswarm.common.config as config_module
 import pytest
 from slack_card_rules import CANONICAL_CARD_SENTENCES
 
-from belle_agent.integrations.jiuwenswarm import slack_routing, slack_search
+from belle_agent.integrations.jiuwenswarm import slack_routing
+from belle_agent.integrations.jiuwenswarm import slack_toolkits as slack_search
 from belle_agent.integrations.jiuwenswarm.slack_routing import (
     slack_history_metadata_for_cron_job,
 )
-from belle_agent.integrations.jiuwenswarm.slack_search import (
-    SLACK_ACTION_TOKEN_KEY,
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import (
     SlackSearchToolkit,
     slack_search_enabled,
     slack_search_request_metadata,
 )
+from belle_agent.platforms.slack.search import _CHANNEL_TYPES, SLACK_ACTION_TOKEN_KEY
 
 _TOKEN = "action-token-for-this-turn"
 _BOT_TOKEN = "xoxb-config-secret"
@@ -875,7 +876,7 @@ async def test_a_channel_says_whether_it_can_actually_be_used() -> None:
     assert private_entry["channel_type"] == "private_channel"
     # Slack's own word with Slack's own values, so the value just read can go
     # straight back into channel_types without being translated.
-    assert private_entry["channel_type"] in slack_search._CHANNEL_TYPES
+    assert private_entry["channel_type"] in _CHANNEL_TYPES
 
 
 @pytest.mark.asyncio
@@ -1299,7 +1300,7 @@ async def test_a_terminal_refusal_is_never_retried() -> None:
 
 def test_both_slack_tools_share_one_rate_limit_rule() -> None:
     """One implementation, so a fix to it cannot reach only one of the tools."""
-    from belle_agent.integrations.jiuwenswarm import slack_history
+    from belle_agent.platforms.slack import history as slack_history
     from belle_agent.platforms.slack import json_toolkit
     from belle_agent.platforms.slack.retry import retry_after_seconds
 
@@ -1311,7 +1312,7 @@ def test_both_slack_tools_share_one_rate_limit_rule() -> None:
         is json_toolkit.SlackRetryingBinding._retrying_call
     )
     limited = _RateLimited("3")
-    assert slack_history.SlackHistoryToolkit._retry_after(limited) == 3.0
+    assert slack_search.SlackHistoryToolkit._retry_after(limited) == 3.0
     assert retry_after_seconds(limited) == 3.0
 
 

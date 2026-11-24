@@ -278,3 +278,24 @@ async def test_the_content_and_second_brain_tools_are_bound(monkeypatch, tmp_pat
         add_ability=lambda card, _tool: (cards.__setitem__(card.name, card), SimpleNamespace(added=True))[1])))
     assert {content.card.id, *(card.id for card in cards.values())} <= request_binding._OWNED
     assert {"brain_search", "brain_read", "brain_list"} <= set(cards)
+
+
+async def test_a_slack_tool_of_the_folded_toolkits_runs_nothing_after_its_request_ended() -> None:
+    from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackReactionToolkit
+
+    reacted: list = []
+    toolkit = SlackReactionToolkit(metadata_provider=lambda: {})
+
+    async def react_to_message(**arguments):
+        reacted.append(arguments)
+        return json.dumps({"ok": True})
+
+    toolkit.react_to_message = react_to_message
+    (tool,) = [tool for tool in toolkit.get_tools(bind_call) if tool.card.name == "react_to_message"]
+    with running_request(request("A")):
+        late = round_of("A")
+    ctx = callback(SimpleNamespace(card=tool.card), late, card=tool.card)
+    await RequestBoundRail().before_tool_call(ctx)
+    assert ctx.extra.get("_skip_tool")
+    assert json.loads(ctx.inputs.tool_result)["error"] == "turn_ended"
+    assert not reacted

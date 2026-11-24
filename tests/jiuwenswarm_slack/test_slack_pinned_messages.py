@@ -17,12 +17,12 @@ import asyncio
 import json
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
 from slack_fakes import FakeSlackServerError as _FakeSlackError
 
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm import slack_history
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit
+from belle_agent.platforms.slack import history as slack_history
 from belle_agent.platforms.slack.history_policy import (
     METADATA_ENFORCE_AUDIENCE_KEY,
 )

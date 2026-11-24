@@ -15,13 +15,11 @@ import asyncio
 import json
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
 from slack_fakes import FakeSlackError as _FakeSlackError
 
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm.slack_pins import (
-    SlackPinToolkit,
-)
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackPinToolkit
 
 _CHAT = "C-ROOM"
 _TS = "1758123456.123456"

@@ -481,9 +481,7 @@ class SlackInboundMixin:
         if not user_id or self._client is None:
             return ""
 
-        from belle_agent.integrations.jiuwenswarm.slack_home_tab import (
-            SlackHomeTabToolkit,
-        )
+        from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHomeTabToolkit
 
         toolkit = SlackHomeTabToolkit(
             metadata={

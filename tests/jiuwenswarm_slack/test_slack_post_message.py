@@ -10,14 +10,12 @@ import jiuwenswarm.common.config as config_module
 import pytest
 from slack_fakes import FakeSlackError as _FakeSlackError
 
-from belle_agent.integrations.jiuwenswarm.slack_post import (
-    DELETE_MESSAGE,
-    EDIT_MESSAGE,
-    POST_MESSAGE,
-    SlackPostToolkit,
+from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
+    METADATA_ORIGIN_KEY,
+    ORIGIN_CRON_JOB,
     slack_post_request_metadata,
 )
-from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackPostToolkit
 from belle_agent.integrations.jiuwenswarm.slack_write_confirmation_rail import (
     SlackWriteConfirmationRail,
 )
@@ -28,6 +26,7 @@ from belle_agent.platforms.slack.history_policy import (
     METADATA_ENFORCE_AUDIENCE_KEY,
     METADATA_WRITE_TARGET_REQUIRED_KEY,
 )
+from belle_agent.platforms.slack.post import DELETE_MESSAGE, EDIT_MESSAGE, POST_MESSAGE
 from belle_agent.platforms.slack.text import MAX_SLACK_POST_FALLBACK_LENGTH, MAX_SLACK_TEXT_LENGTH
 
 _HERE = "C0HERE"
@@ -1037,9 +1036,9 @@ def test_an_attributed_post_shows_the_askers_name_face_and_the_disclosure() -> N
 def test_missing_bot_identity_uses_the_configured_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from belle_agent.integrations.jiuwenswarm import slack_history
+    from belle_agent.integrations.jiuwenswarm import slack_toolkits
 
-    monkeypatch.setattr(slack_history, "load_belle_config", lambda: {"platforms": {"slack": {"bot_name": "Scribe & Co"}}})
+    monkeypatch.setattr(slack_toolkits, "load_belle_config", lambda: {"platforms": {"slack": {"bot_name": "Scribe & Co"}}})
     workspace = _Workspace(fail={"auth_test": "invalid_auth"})
     result = _run(
         _toolkit(workspace).post_message(

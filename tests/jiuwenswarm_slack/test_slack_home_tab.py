@@ -25,15 +25,13 @@ import jiuwenswarm.common.config as config_module
 import pytest
 from slack_fakes import FakeSlackError as _FakeSlackError
 
-from belle_agent.integrations.jiuwenswarm.slack_home_tab import (
-    SlackHomeTabToolkit,
-    slack_home_tab_request_metadata,
-)
 from belle_agent.integrations.jiuwenswarm.slack_tool_context import METADATA_ORIGIN_KEY, ORIGIN_CRON_JOB
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHomeTabToolkit
 from belle_agent.platforms.slack import blocks as slack_blocks
 from belle_agent.platforms.slack.history_policy import (
     METADATA_ASKER_KEY,
 )
+from belle_agent.platforms.slack.home_tab import slack_home_tab_request_metadata
 
 _ASKER = "U-ASKER"
 _SOMEBODY_ELSE = "U-STRANGER"

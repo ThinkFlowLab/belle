@@ -108,9 +108,7 @@ class SlackIMPlatformAdapter:
         )
 
     def _build_toolkit(self, metadata: dict[str, Any]) -> Any:
-        from belle_agent.integrations.jiuwenswarm.slack_history import (
-            SlackHistoryToolkit,
-        )
+        from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackHistoryToolkit
 
         return SlackHistoryToolkit(metadata=metadata)
 

@@ -21,10 +21,8 @@ from belle_agent.integrations.jiuwenswarm.slack_channel import (
     SlackChannel,
     SlackChannelConfig,
 )
-from belle_agent.integrations.jiuwenswarm.slack_search import (
-    SLACK_ACTION_TOKEN_KEY,
-)
 from belle_agent.platforms.slack.identity import slack_action_token
+from belle_agent.platforms.slack.search import SLACK_ACTION_TOKEN_KEY
 
 _TEAM = "T-TEAM"
 _DM = "D-ASKER"

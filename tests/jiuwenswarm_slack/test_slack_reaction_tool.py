@@ -14,13 +14,11 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+import jiuwenswarm.common.config as config_module
 import pytest
 
-import jiuwenswarm.common.config as config_module
-from belle_agent.integrations.jiuwenswarm.slack_reactions import (
-    SlackReactionToolkit,
-    slack_reaction_request_metadata,
-)
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackReactionToolkit
+from belle_agent.platforms.slack.reactions import slack_reaction_request_metadata
 
 _BOT_TOKEN = "xoxb-config-secret"
 _CHANNEL = "C-OPS"

@@ -6,12 +6,9 @@ from typing import Any
 
 from belle_agent.integrations.jiuwenswarm.config import load_belle_config
 from belle_agent.integrations.jiuwenswarm.request_binding import bind_call
-from belle_agent.integrations.jiuwenswarm.slack_history import (
-    SlackSessionTeamMixin,
-    shared_slack_workspaces,
-)
 from belle_agent.integrations.jiuwenswarm.slack_routing import filter_slack_history_request_metadata
 from belle_agent.integrations.jiuwenswarm.slack_tool_context import SlackCronHistoryMixin
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackSessionTeamMixin, shared_slack_workspaces
 from belle_agent.integrations.openjiuwen.tools.content import content_tools
 from belle_agent.platforms.slack.files import SlackInlineHistoryToolkit
 from belle_agent.tools.content import content_toolkit_from_config

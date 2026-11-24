@@ -8,28 +8,30 @@ a scheduled run gets it where the search tool is refused one, and a request on
 any other transport gets nothing whatever its metadata claims.
 """
 
-from types import SimpleNamespace
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
-from belle_agent.integrations.jiuwenswarm import slack_routing, slack_runtime_tools
-
-from belle_agent.integrations.jiuwenswarm.slack_directory import (
-    SlackDirectoryToolkit,
-)
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
-from belle_agent.platforms.slack.history_policy import (
-    METADATA_ENFORCE_AUDIENCE_KEY,
-)
 from jiuwenswarm.server.runtime.agent_adapter import interface_deep as interface_module
 from slack_runtime_test_helpers import (
     SlackRuntimeAbilityManager as _FakeAbilityManager,
+)
+from slack_runtime_test_helpers import (
     SlackRuntimeResourceManager as _FakeResourceManager,
+)
+from slack_runtime_test_helpers import (
     fake_belle_plugin_loader,
     make_slack_runtime_adapter,
+)
+from slack_runtime_test_helpers import (
     update_slack_runtime_tools as _update_tools,
+)
+
+from belle_agent.integrations.jiuwenswarm import slack_routing, slack_runtime_tools
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackDirectoryToolkit, SlackHistoryToolkit
+from belle_agent.platforms.slack.history_policy import (
+    METADATA_ENFORCE_AUDIENCE_KEY,
 )
 
 

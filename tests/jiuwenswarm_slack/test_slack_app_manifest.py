@@ -4,10 +4,11 @@ import ast
 import re
 from pathlib import Path
 
-import belle_agent
 import jiuwenswarm
 import pytest
 import yaml
+
+import belle_agent
 from belle_agent.platforms.slack import scope_policy as slack_scope_policy
 from belle_agent.platforms.slack.events import EVENT_TYPE_FAMILIES
 from belle_agent.platforms.slack.scope_policy import (
@@ -262,11 +263,7 @@ def test_slack_sources_are_found() -> None:
     for expected in (
         "slack_connect.py",
         "slack_channel.py",
-        "slack_history.py",
-        "slack_pins.py",
-        "slack_bookmarks.py",
-        "slack_reactions.py",
-        "slack_search.py",
+        "slack_toolkits.py",
     ):
         assert expected in names, f"{expected} is no longer covered by the scan"
 

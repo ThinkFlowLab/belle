@@ -6,25 +6,38 @@ from functools import partial
 from typing import Any
 
 from belle_agent.integrations.jiuwenswarm.request_binding import bind_call
-from belle_agent.integrations.jiuwenswarm.slack_bookmarks import SlackBookmarkToolkit, slack_bookmark_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_canvases import SlackCanvasToolkit, slack_canvas_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_directory import SlackDirectoryToolkit, slack_find_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_history import SlackHistoryToolkit
-from belle_agent.integrations.jiuwenswarm.slack_home_tab import SlackHomeTabToolkit, slack_home_tab_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_lists import SlackListToolkit, slack_list_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_pins import SlackPinToolkit, slack_pin_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_post import SlackPostToolkit, slack_post_request_metadata
-from belle_agent.integrations.jiuwenswarm.slack_reactions import SlackReactionToolkit, slack_reaction_request_metadata
 from belle_agent.integrations.jiuwenswarm.slack_routing import (
     filter_slack_history_request_metadata as _filter_slack_history_request_metadata,
 )
 from belle_agent.integrations.jiuwenswarm.slack_routing import (
     request_carries_slack_history_context as _request_carries_slack_history_context,
 )
-from belle_agent.integrations.jiuwenswarm.slack_scheduled import SlackScheduledToolkit
-from belle_agent.integrations.jiuwenswarm.slack_search import SlackSearchToolkit, slack_search_request_metadata
+from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
+    slack_bookmark_request_metadata,
+    slack_canvas_request_metadata,
+    slack_list_request_metadata,
+    slack_pin_request_metadata,
+    slack_post_request_metadata,
+)
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import (
+    SlackBookmarkToolkit,
+    SlackCanvasToolkit,
+    SlackDirectoryToolkit,
+    SlackHistoryToolkit,
+    SlackHomeTabToolkit,
+    SlackListToolkit,
+    SlackPinToolkit,
+    SlackPostToolkit,
+    SlackReactionToolkit,
+    SlackScheduledToolkit,
+    SlackSearchToolkit,
+    slack_search_request_metadata,
+)
 from belle_agent.integrations.jiuwenswarm.slack_write_confirmation_rail import SlackWriteConfirmationRail
 from belle_agent.integrations.openjiuwen.agent_plugin.load import load_plugin
+from belle_agent.platforms.slack.directory import slack_find_request_metadata
+from belle_agent.platforms.slack.home_tab import slack_home_tab_request_metadata
+from belle_agent.platforms.slack.reactions import slack_reaction_request_metadata
 
 logger = logging.getLogger("jiuwenswarm.server.runtime.agent_adapter.interface_deep")
 

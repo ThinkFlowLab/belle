@@ -28,12 +28,8 @@ from typing import Any
 import jiuwenswarm.common.config as config_module
 import pytest
 
-from belle_agent.integrations.jiuwenswarm.slack_directory import (
-    SLACK_KINDS,
-    SlackDirectoryToolkit,
-    slack_find_request_metadata,
-)
-from belle_agent.platforms.slack.directory import directory_scopes_for_kind
+from belle_agent.integrations.jiuwenswarm.slack_toolkits import SlackDirectoryToolkit
+from belle_agent.platforms.slack.directory import SLACK_KINDS, directory_scopes_for_kind, slack_find_request_metadata
 from belle_agent.platforms.slack.history import SlackWorkspaceClients
 
 _BOT_TOKEN = "xoxb-config-secret"
