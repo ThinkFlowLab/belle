@@ -428,3 +428,18 @@ async def test_cancelled_question_removes_new_controls_while_old_controls_are_be
 
     assert not platform.questions._shown and not platform.questions._expiry_tasks
     assert platform.rest.calls("PATCH", f"/channels/{THREAD}/messages/{new_message}")[-1].body == {"components": []}
+
+
+async def test_a_question_shows_what_its_options_mean_its_note_and_the_questions_it_does_not_ask(platform):
+    question = Question("q-d", "Which colour?", ("red", "blue"), descriptions=("warm", ""), note="Pick one.",
+                        others=("Which size?",))
+    await platform.ask(CHANNEL, THREAD, question, workspace=GUILD)
+    content = "".join(body.get("content", "") for _, body, _ in platform.rest.posted)
+    assert "- red: warm" in content and "Pick one." in content and "- Which size?" in content
+
+
+async def test_a_question_with_typed_fields_is_refused_before_anything_is_posted(platform):
+    before = len(platform.rest.posted)
+    with pytest.raises(QuestionRefused, match=r"typed field\(s\) \(date\), and a Discord question"):
+        await platform.ask(CHANNEL, THREAD, Question("q-f", "When?", ("now",), inputs=({"type": "date"},)), workspace=GUILD)
+    assert len(platform.rest.posted) == before

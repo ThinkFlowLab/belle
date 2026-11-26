@@ -139,6 +139,7 @@ from belle_agent.platforms.slack.identity import (
     message_envelope_ids,
     slack_action_token,
 )
+from belle_agent.platforms.slack.inputs import InputRenderError
 from belle_agent.platforms.slack.lists import SlackListToolkit
 from belle_agent.platforms.slack.pins import SlackPinToolkit
 from belle_agent.platforms.slack.places import SlackPlaces
@@ -673,6 +674,7 @@ class SlackPlatform(
         if self._client is None:
             raise SlackDeliveryError("Slack client is not connected", channel_id=conversation)
         approval = question.kind == APPROVAL
+        descriptions = question.descriptions or ("",) * len(question.options)
         presented = {
             "question": question.text,
             "options": [
@@ -680,19 +682,26 @@ class SlackPlatform(
                     "label": APPROVAL_LABELS.get(option, option) if approval else option,
                     "value": option,
                     "intent": option if approval else "",
+                    "description": description,
                 }
-                for option in question.options
+                for option, description in zip(question.options, descriptions, strict=True)
             ],
+            "note": question.note,
+            "inputs": list(question.inputs),
         }
-        inputs, options = _PRESENTER.answer_choices(
-            presented, allow_text_input=question.kind == QUESTION and not question.options, request_id=question.id
-        )
+        try:
+            inputs, options = _PRESENTER.answer_choices(
+                presented, allow_text_input=question.kind == QUESTION and not question.options and not question.inputs,
+                request_id=question.id,
+            )
+        except InputRenderError as exc:
+            raise QuestionRefused(f"Slack cannot show the fields of this question: {exc}") from exc
         if not inputs and not options:
             raise QuestionRefused("a question with no options and no inputs gives Slack nothing to answer with")
         try:
             messages = _PRESENTER.answer_messages(
                 request_id=question.id, source=question.kind, session_id="",
-                question=presented, declared=inputs, options=options, dropped=[],
+                question=presented, declared=inputs, options=options, dropped=list(question.others),
                 max_messages=self.config.max_question_messages,
             )
         except slack_questions.QuestionRenderError as exc:

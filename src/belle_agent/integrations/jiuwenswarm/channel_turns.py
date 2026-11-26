@@ -165,6 +165,26 @@ def _described(description: Any) -> str:
     return description if isinstance(description, str) else ""
 
 
+def _question_problem(question: Mapping[str, Any], options: Sequence[Any]) -> str:
+    """Say why a JiuwenSwarm question cannot be put to a person as asked, or nothing."""
+    seen: set[str] = set()
+    for option in options:
+        if option.label in seen:
+            # An answer names its option by label, so two options of one label cannot be told apart.
+            return f"two of its options have the label {option.label!r}. Give each option a label of its own"
+        seen.add(option.label)
+    declared = question.get("inputs")
+    if declared is None:
+        return ""
+    if not isinstance(declared, list):
+        return f"its inputs is {type(declared).__name__}. Give a list of field declarations"
+    for index, entry in enumerate(declared):
+        if not isinstance(entry, (Mapping, str)):
+            return (f"input {index} is {type(entry).__name__}. Give a mapping with a type and a label, or the name of"
+                    " a type")
+    return ""
+
+
 def _content(msg: Message) -> str:
     payload = msg.payload if isinstance(msg.payload, Mapping) else {}
     content = payload.get("content")
@@ -480,11 +500,23 @@ class JiuwenSwarmTurns:
             return []
         question_id, source, question, dropped = parsed
         if dropped:
-            logger.warning("%s shows question 1 of %d: request_id=%s", self._channel, len(dropped) + 1, question_id)
-        values = {option.label: option.value for option in _PRESENTER.options(question)}
+            logger.warning("%s asks question 1 of %d: request_id=%s", self._channel, len(dropped) + 1, question_id)
+        options = _PRESENTER.options(question)
+        if problem := _question_problem(question, options):
+            # The AgentServer waits for an answer that no person can give as asked.
+            logger.warning("%s refuses JiuwenSwarm question %s: %s", self._channel, question_id, problem)
+            return [TurnEvent(EVENT_FAILED, text=f"JiuwenSwarm asked a question that cannot be shown: {problem}")]
+        values = {option.label: option.value for option in options}
         running.questions[question_id] = _Pending(source, _PRESENTER.prompt_text(question), values)
-        text = _PRESENTER.fallback_text(question)
-        return [TurnEvent(EVENT_QUESTION, question=Question(id=question_id, text=text, options=tuple(values)))]
+        declared = question.get("inputs") or ()
+        return [TurnEvent(EVENT_QUESTION, question=Question(
+            id=question_id, text=_PRESENTER.fallback_text(question), options=tuple(values),
+            descriptions=tuple(option.description for option in options) if any(o.description for o in options) else (),
+            note=str(question.get("note") or "").strip(),
+            # A type name alone declares a field of that type, as the Slack presenter reads it.
+            inputs=tuple(entry if isinstance(entry, Mapping) else {"type": entry} for entry in declared),
+            others=tuple(dropped),
+        ))]
 
     async def answer(self, conversation: str, question_id: str, answer: Answer) -> None:
         """Route a person's answer: a resume of a paused request, or an answer to the question of a tool.

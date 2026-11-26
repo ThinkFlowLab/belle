@@ -26,7 +26,14 @@ from belle_agent.click_notices import (
     answered_note,
     stop_notice,
 )
-from belle_agent.platforms.base import InboundAnswer, InboundStop, OnInbound, QuestionRefused
+from belle_agent.platforms.base import (
+    InboundAnswer,
+    InboundStop,
+    OnInbound,
+    QuestionRefused,
+    question_text,
+    refuse_fields,
+)
 from belle_agent.platforms.mattermost.actions import ActionListener
 from belle_agent.platforms.mattermost.capabilities import NAME
 from belle_agent.platforms.mattermost.client import MattermostClient, MattermostError, created_post_id
@@ -74,6 +81,7 @@ class Questions:
 
     async def ask(self, conversation: str, thread: str, question: Question, *, workspace: str) -> str:
         """Post a question with one button per option. Return its post id. A question with no option is refused."""
+        refuse_fields(question, "Mattermost")
         if not question.options:
             raise QuestionRefused("a question with no options needs a typed answer, which a button cannot give")
         approval = question.kind == APPROVAL
@@ -91,7 +99,7 @@ class Questions:
         posted = await self._client.request(
             "POST",
             "/posts",
-            json={"channel_id": conversation, "root_id": thread, "message": question.text,
+            json={"channel_id": conversation, "root_id": thread, "message": question_text(question, labels),
                   "props": {"attachments": [{"actions": actions}]}},
         )
         post_id = created_post_id(posted)
@@ -166,14 +174,14 @@ class Questions:
             self._shown.pop(shown.question.id, None)
             who = str(request.get("user_name") or "")
             note = answered_note(shown.labels[index], f"@{who}" if who else "")
-            return {"update": closed(shown.question.text, note)}, outcome
+            return {"update": closed(question_text(shown.question, shown.labels), note)}, outcome
         if outcome.startswith("ignored:question-not-waiting"):
             if conversation != shown.conversation:
                 # Not the post the question was asked on: that one keeps its buttons.
                 return {"ephemeral_text": WITHDRAWN_QUESTION_NOTE}, outcome
             # A stale click must not answer a question twice. Its buttons come off.
             self._shown.pop(shown.question.id, None)
-            return {"update": closed(shown.question.text, WITHDRAWN_QUESTION_NOTE),
+            return {"update": closed(question_text(shown.question, shown.labels), WITHDRAWN_QUESTION_NOTE),
                     "ephemeral_text": WITHDRAWN_QUESTION_NOTE}, outcome
         if outcome.startswith("refused"):
             # The question stays open for somebody who may answer it.

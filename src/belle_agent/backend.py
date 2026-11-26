@@ -185,6 +185,22 @@ class Question:
     kind: str = QUESTION
     #: The tool whose call waits, for an approval.
     tool: str = ""
+    #: What each option means, in the order of ``options``. Empty where an option has none. A platform may show it.
+    descriptions: tuple[str, ...] = ()
+    #: Text after the options or the fields. A platform may show it.
+    note: str = ""
+    #: Typed fields to answer with in place of options, as an ``ask_user`` call declares them: each with ``type``,
+    #: ``label`` and the keys of its type. A platform that cannot show them refuses the question.
+    inputs: tuple[Mapping[str, Any], ...] = ()
+    #: The prompts of the other questions of the request, which this question does not ask. A platform may list them.
+    others: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.descriptions and len(self.descriptions) != len(self.options):
+            raise ValueError(
+                f"question {self.id}: descriptions holds {len(self.descriptions)} entries for {len(self.options)}"
+                " options; give one for each option, or none"
+            )
 
 
 @dataclass(frozen=True)

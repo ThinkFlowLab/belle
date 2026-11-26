@@ -20,7 +20,7 @@ from belle_agent.click_notices import (
     WITHDRAWN_QUESTION_NOTE,
     answered_note,
 )
-from belle_agent.platforms.base import InboundAnswer, OnInbound, QuestionRefused
+from belle_agent.platforms.base import InboundAnswer, OnInbound, QuestionRefused, question_text, refuse_fields
 from belle_agent.platforms.matrix import render
 from belle_agent.platforms.matrix.capabilities import NAME
 from belle_agent.platforms.matrix.helper import HelperError
@@ -90,6 +90,7 @@ class Questions:
 
         A question with no option, or with more than ``MAX_OPTIONS``, is refused: a poll cannot hold it.
         """
+        refuse_fields(question, "Matrix")
         if not question.options:
             raise QuestionRefused("a question with no options needs a typed answer, which a poll cannot give")
         if len(question.options) > MAX_OPTIONS:
@@ -99,10 +100,11 @@ class Questions:
         labels = tuple(
             APPROVAL_LABELS.get(option, option) if question.kind == APPROVAL else option for option in question.options
         )
-        fallback = question.text + "".join(f"\n{index}. {label}" for index, label in enumerate(labels, 1))
+        text = question_text(question, labels)
+        fallback = text + "".join(f"\n{index}. {label}" for index, label in enumerate(labels, 1))
         content: dict[str, Any] = {
             POLL_START: {
-                "question": {TEXT: question.text, "body": question.text, "msgtype": "m.text"},
+                "question": {TEXT: text, "body": text, "msgtype": "m.text"},
                 "kind": POLL_DISCLOSED,
                 "max_selections": 1,
                 "answers": [{"id": str(index), TEXT: label} for index, label in enumerate(labels)],

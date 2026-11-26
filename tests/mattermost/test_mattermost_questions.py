@@ -185,3 +185,26 @@ async def test_a_question_with_no_option_is_refused(connected):
 
     with pytest.raises(QuestionRefused, match="no options"):
         await connector.ask(CHANNEL, "", Question(id="q", text="Which file?"), workspace=TEAM)
+
+
+DETAILED = Question(
+    id="q-detail", text="Which colour?", options=("red", "blue"), descriptions=("warm", ""), note="Pick one.",
+    others=("Which size?",),
+)
+
+
+async def test_a_question_shows_what_its_options_mean_its_note_and_the_questions_it_does_not_ask(connected):
+    connector, rest, _ = connected
+    post_id = await connector.ask(CHANNEL, "", DETAILED, workspace=TEAM)
+    message = rest.posts[post_id]["message"]
+    assert message.startswith("Which colour?") and "- red: warm" in message and "blue:" not in message
+    assert "Pick one." in message and "- Which size?" in message
+
+
+async def test_a_question_with_typed_fields_is_refused_before_anything_is_posted(connected):
+    connector, rest, _ = connected
+    before = dict(rest.posts)
+    with pytest.raises(QuestionRefused, match=r"1 typed field\(s\) \(date\), and a Mattermost question"):
+        await connector.ask(CHANNEL, "", Question(id="q-f", text="When?", options=("now",), inputs=({"type": "date"},)),
+                            workspace=TEAM)
+    assert rest.posts == before

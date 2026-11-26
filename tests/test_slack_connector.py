@@ -752,6 +752,32 @@ async def test_a_question_with_choices_is_answered_with_the_choice(connected):
     assert received[0].answer == Answer(values=("Blue",), approved=None)
 
 
+async def test_a_question_shows_its_option_descriptions_its_note_and_the_questions_it_does_not_ask(connected):
+    platform, socket, _ = await connected()
+    await platform.ask(ROOM, "", Question(
+        id="form-2", text="Which colour?", options=("Red", "Blue"), descriptions=("Warm and bright", ""),
+        others=("Which size?",),
+    ))
+    shown = str(socket.web.payload("chat_postMessage")["blocks"])
+    assert "Warm and bright" in shown and "Which size?" in shown
+
+
+async def test_a_question_with_fields_is_answered_with_what_was_entered(connected):
+    platform, socket, received = await connected()
+    await platform.ask(ROOM, "", Question(
+        id="form-3", text="When?", inputs=({"type": "date", "label": "Day"},), note="Weekdays only.",
+    ))
+    payload = socket.web.payload("chat_postMessage")
+    assert any(element.get("type") == "datepicker" for block in payload["blocks"] for element in
+               [block.get("element") or {}, *(block.get("elements") or [])] if isinstance(element, dict))
+    assert "Weekdays only." in str(payload["blocks"])
+
+    with pytest.raises(QuestionRefused, match="fields of this question"):
+        await platform.ask(ROOM, "", Question(id="form-4", text="?", inputs=({"type": "colour"},)))
+    with pytest.raises(ValueError, match="descriptions holds 1 entries for 2 options"):
+        Question(id="form-5", text="?", options=("a", "b"), descriptions=("x",))
+
+
 async def test_slacks_own_stop_button_stops_the_turn_that_runs_in_its_thread(build_world):
     world = await build_world(ANSWER_EVERYTHING)
     world.kit.play(ModelTurn(final="never said", hold=True))

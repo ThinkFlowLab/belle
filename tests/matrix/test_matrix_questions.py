@@ -149,3 +149,18 @@ async def test_a_vote_on_somebody_elses_poll_or_an_old_vote_is_left_alone(peer):
     poll = await platform.ask(ROOM, "", APPROVE_POST)
     assert await platform.handle(vote(poll, ALICE, "0", age=3600)) == "ignored:older-than-catch-up"
     assert peer.sent(POLL_END) == [] and notes(peer) == []
+
+
+async def test_a_poll_shows_what_its_options_mean_its_note_and_the_questions_it_does_not_ask(peer):
+    question = Question(id="q", text="Which colour?", options=("red", "blue"), descriptions=("warm", ""),
+                        note="Pick one.", others=("Which size?",))
+    await matrix(peer, Host()).ask(ROOM, "", question)
+    (sent,) = peer.sent(POLL_START)
+    text = sent["content"][POLL_START]["question"][TEXT]
+    assert "- red: warm" in text and "Pick one." in text and "- Which size?" in text
+
+
+async def test_a_question_with_typed_fields_is_not_a_poll(peer):
+    with pytest.raises(QuestionRefused, match=r"typed field\(s\) \(date\), and a Matrix question"):
+        await matrix(peer, Host()).ask(ROOM, "", Question(id="q", text="?", options=("a",), inputs=({"type": "date"},)))
+    assert peer.sent(POLL_START) == []

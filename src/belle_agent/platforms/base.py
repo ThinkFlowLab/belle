@@ -10,7 +10,7 @@ message. The session a turn runs in is the host's conversation key.
 import importlib
 import importlib.util
 import pkgutil
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
@@ -96,6 +96,30 @@ class QuestionRefused(Exception):
     """``ask`` raises this for a question the platform cannot show as it was put, such as one with more options than
     the platform shows. The message names the limit, so that the question can be put again in a form that fits.
     """
+
+
+def question_text(question: Question, labels: Sequence[str]) -> str:
+    """A question as plain text: its text, what each option means, its note, and the questions it does not ask.
+
+    ``labels`` are the options as the platform shows them. A platform that shows the question this way shows all of it.
+    """
+    parts = [question.text]
+    if described := [f"- {label}: {meaning}" for label, meaning in zip(labels, question.descriptions) if meaning]:
+        parts.append("\n".join(described))
+    parts.append(question.note)
+    if question.others:
+        parts.append("This request also asks, in questions not shown here:\n" + "\n".join(f"- {other}" for other in question.others))
+    return "\n\n".join(part for part in parts if part.strip())
+
+
+def refuse_fields(question: Question, platform: str) -> None:
+    """Refuse a question that asks for typed fields, which ``platform`` cannot collect: an answer would lack them."""
+    if question.inputs:
+        kinds = ", ".join(sorted({str(field.get("type") or "?") for field in question.inputs}))
+        raise QuestionRefused(
+            f"the question asks for {len(question.inputs)} typed field(s) ({kinds}), and a {platform} question collects"
+            " only a choice of its options. Ask for each value as a choice of options, or in a question of its own"
+        )
 
 
 @dataclass(frozen=True)

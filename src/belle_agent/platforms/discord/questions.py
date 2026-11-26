@@ -29,7 +29,14 @@ from belle_agent.click_notices import (
     answered_note,
     stop_notice,
 )
-from belle_agent.platforms.base import InboundAnswer, InboundStop, OnInbound, QuestionRefused
+from belle_agent.platforms.base import (
+    InboundAnswer,
+    InboundStop,
+    OnInbound,
+    QuestionRefused,
+    question_text,
+    refuse_fields,
+)
 from belle_agent.platforms.discord.affordances import MESSAGE_LIMIT, QUESTION_OPTIONS_MAX
 from belle_agent.platforms.discord.capabilities import NAME
 from belle_agent.platforms.discord.client import DiscordClient, DiscordError
@@ -148,10 +155,12 @@ class Questions:
 
     async def ask(self, conversation: str, channel: str, question: Question, *, workspace: str) -> str:
         """Post a question in ``channel``, its components on its last message. Return that message's id."""
+        refuse_fields(question, "Discord")
         key = str(next(self._keys))
         rows, labels = self.components(key, question)
+        text = question_text(question, labels)
         # A message may hold components alone, so a question with no text is its components.
-        payloads = [dict(part.payload) for part in RENDERER.parts(question.text, MESSAGE_LIMIT)] if question.text.strip() else []
+        payloads = [dict(part.payload) for part in RENDERER.parts(text, MESSAGE_LIMIT)] if text.strip() else []
         payloads = payloads or [{}]
         payloads[-1]["components"] = rows
         message_id = ""

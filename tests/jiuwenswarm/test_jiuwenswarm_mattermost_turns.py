@@ -230,6 +230,32 @@ PERMISSION = {
 }
 
 
+async def test_a_question_carries_its_descriptions_its_note_its_fields_and_the_other_questions() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    _events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, {
+        "request_id": "q2", "source": "ask_user",
+        "questions": [
+            {"question": "Which day?", "note": "Weekdays only.", "inputs": [{"type": "date", "label": "Day"}]},
+            {"question": "Which room?"},
+        ],
+    }))
+    asked = (await first).question
+    assert (asked.note, asked.inputs, asked.others, asked.options) == (
+        "Weekdays only.", ({"type": "date", "label": "Day"},), ("Which room?",), ())
+
+
+async def test_option_descriptions_follow_their_options() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    _events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, {"request_id": "q3", "source": "ask_user", "questions": [{
+        "question": "Pick", "options": [{"label": "A", "description": "the first"}, {"label": "B"}]}]}))
+    asked = (await first).question
+    assert (asked.options, asked.descriptions) == (("A", "B"), ("the first", ""))
+
+
 async def test_a_permission_question_is_answered_by_a_resume_whose_events_end_the_turn() -> None:
     gateway = Gateway()
     turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
@@ -542,3 +568,27 @@ async def test_an_answer_on_its_way_as_the_turn_ends_is_sent_before_the_end_and_
     assert [sent.req_method for sent in gateway.routed] == [ReqMethod.CHAT_SEND, ReqMethod.CHAT_SEND, ReqMethod.CHAT_CANCEL]
     assert (await events.__anext__()).kind == EVENT_INTERRUPTED
     await events.aclose()
+
+
+@pytest.mark.parametrize(("asked", "said"), [
+    ({"question": "Pick", "options": [{"label": "A", "value": "1"}, {"label": "A", "value": "2"}]},
+     "two of its options have the label 'A'"),
+    ({"question": "When?", "inputs": {"type": "date"}}, "its inputs is dict. Give a list of field declarations"),
+    ({"question": "When?", "inputs": [{"type": "date"}, 5]}, "input 1 is int. Give a mapping"),
+])
+async def test_a_question_no_person_could_answer_as_asked_fails_the_turn_with_its_reason(asked, said) -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    _events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, {"request_id": "q9", "source": "ask_user", "questions": [asked]}))
+    ended = await first
+    assert ended.kind == EVENT_FAILED and said in ended.text
+
+
+async def test_a_type_name_alone_declares_a_field_of_that_type() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    _events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION,
+                        {"request_id": "q8", "source": "ask_user", "questions": [{"question": "When?", "inputs": ["date"]}]}))
+    assert (await first).question.inputs == ({"type": "date"},)
