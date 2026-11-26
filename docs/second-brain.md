@@ -284,13 +284,13 @@ same document ingested again.
 | Mattermost, Belle's own launcher | The host ingests from the selected conversations. `public` selects open channels (`O`). | The host recalls before each turn. |
 | Matrix, Belle's own launcher | The host ingests from the selected rooms. `public` selects public rooms without encryption. Only its ID selects an encrypted room. The helper decrypts each file. | The host recalls before each turn. |
 | Slack on JiuwenSwarm | The Gateway's Slack channel ingests, and sends each document to the AgentServer through `brain.ingest`. | The AgentServer's rail recalls for each turn. |
-| Mattermost on JiuwenSwarm | **No ingest.** The channel turns off the Second Brain in its Gateway host. | The AgentServer's rail recalls for each turn, from the same corpus. |
+| Mattermost and Matrix on JiuwenSwarm | The Gateway's channel ingests, as on Slack. `public` selects what it selects with Belle's own launcher. | The AgentServer's rail recalls for each turn, from the same corpus. |
 
 With Belle's own launcher, Belle ingests and recalls in its own process. It
 reads files and calls the configured model endpoints directly. See
 [OpenCode](backends/opencode.md#second-brain).
 
-On JiuwenSwarm, Slack ingest needs these conditions:
+On JiuwenSwarm, ingest needs these conditions:
 
 - The Belle Second Brain extension is linked into JiuwenSwarm, with
   permission to handle ingest. See
@@ -300,11 +300,6 @@ On JiuwenSwarm, Slack ingest needs these conditions:
 
 Slack ingest needs the `files:read` and `reactions:write` scopes on the Slack
 app.
-
-A Mattermost channel on JiuwenSwarm recalls documents that Slack ingested
-into the same corpus. Mattermost ingest is available with Belle's own
-launcher. See
-[Limits](integrations/jiuwenswarm.md#limits) in the JiuwenSwarm guide.
 
 A platform that cannot tell which conversations are public ingests nothing
 for the `public` entry. Belle logs a warning at start.

@@ -70,7 +70,7 @@ Discord, Mattermost and Matrix are experimental.
 24. The server does not search an encrypted room. The result names each room that it did not search. See [Search, names and pins](platforms/matrix.md#search-names-and-pins).
 25. To pin, the bot needs the power level that the room sets for pins, 50 by default. See [Search, names and pins](platforms/matrix.md#search-names-and-pins).
 26. On JiuwenSwarm, ingest needs the Second Brain extension. See [Second Brain per platform](second-brain.md#per-platform-behaviour).
-27. With Belle's own launcher only. On JiuwenSwarm, the Mattermost channel ingests nothing. See [JiuwenSwarm limits](integrations/jiuwenswarm.md#limits).
+27. On JiuwenSwarm, the Gateway's channel ingests through the AgentServer, as on Slack. See [Second Brain per platform](second-brain.md#per-platform-behaviour).
 28. `public` and `*` select only rooms without encryption. Only its own ID selects an encrypted room. A direct room is never ingested. See [Matrix Second Brain](platforms/matrix.md#second-brain).
 29. The bot cannot read history from before it joined, or a message from a person whose client sends keys only to verified devices. See [Encryption](platforms/matrix.md#encryption).
 30. A `workspaces` list, with one Slack app for each workspace. See [Connections and message admission](platforms/slack.md#connections-and-message-admission).
@@ -128,7 +128,7 @@ OpenCode v2, Docker Agent and ACP are experimental.
 14. Belle refuses a skill that the scope does not allow when the model asks for it, but the model still sees it listed. For `agent.skills.required` and `/belle skills use`, Belle adds the text of a skill that ships with Belle. It refuses any other skill. See [Docker Agent scopes](backends/docker-agent.md#scopes).
 15. A model that the agent YAML names in `models`. See [Docker Agent scopes](backends/docker-agent.md#scopes).
 16. The summarizer can also use JiuwenSwarm's own models. See [Task models](task-models.md).
-17. Slack ingests and recalls. Mattermost recalls only. The AgentServer's rail recalls without a wait, and not for a cron or heartbeat run. See [Second Brain per platform](second-brain.md#per-platform-behaviour).
+17. Each channel ingests and recalls. The AgentServer's rail recalls without a wait, and not for a cron or heartbeat run. See [Second Brain per platform](second-brain.md#per-platform-behaviour).
 18. Belle ingests and recalls in its own process, and waits for the recall before the turn starts. See [OpenCode Second Brain](backends/opencode.md#second-brain).
 19. A stop closes the turn's stream. See [Sessions and stops](backends/docker-agent.md#sessions-and-stops).
 20. Under `delivery.mid_turn: steer`, in a session for each thread. A channel-wide session queues the message. Mattermost queues it. See [Slack delivery settings](platforms/slack.md#delivery-settings).

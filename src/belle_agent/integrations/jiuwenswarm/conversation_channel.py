@@ -14,8 +14,15 @@ from belle_agent.backend import BackendError
 from belle_agent.config import BelleConfigError
 from belle_agent.host import ConversationHost
 from belle_agent.integrations.jiuwenswarm.channel_turns import JiuwenSwarmTurns
+from belle_agent.integrations.jiuwenswarm.second_brain_gateway import AgentServerIngest
+from belle_agent.second_brain.paths import second_brain_config
 
 logger = logging.getLogger(__name__)
+
+
+def agent_server_ingest(config: Mapping[str, Any], name: str) -> AgentServerIngest | None:
+    """What ingests the documents of the channel's messages, where ``second_brain`` is on: the AgentServer."""
+    return AgentServerIngest(config, channel_id=name) if second_brain_config(dict(config)).get("enabled") else None
 
 
 def channel_config(config: Mapping[str, Any], name: str) -> dict[str, Any]:
@@ -33,6 +40,8 @@ class ConversationChannel(BaseChannel):
 
     host: ConversationHost
     turns: JiuwenSwarmTurns
+    #: What the host ingests through, once the Gateway gives the channel its AgentServer client.
+    ingests: AgentServerIngest | None = None
     renders_interactive_prompts = True
 
     def __init__(self, router: Any) -> None:
@@ -40,6 +49,11 @@ class ConversationChannel(BaseChannel):
         super().__init__(SimpleNamespace(allow_from=[]), router)
         self._on_message: Callable[[Message], Any] | None = None
         self._stopped = asyncio.Event()
+
+    def bind_agent_client(self, agent_client: Any) -> None:
+        """Take the Gateway's AgentServer client: the second brain ingests through it."""
+        if self.ingests is not None:
+            self.ingests.bind_agent_client(agent_client)
 
     @property
     def channel_id(self) -> str:

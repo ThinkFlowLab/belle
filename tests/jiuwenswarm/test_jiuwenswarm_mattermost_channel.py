@@ -97,7 +97,7 @@ async def served(tmp_path, monkeypatch):
     connector = MattermostPlatform(settings, client=client)
     monkeypatch.setattr(
         mattermost_channel, "host_from_config",
-        lambda config, backend, state_dir: ConversationHost(
+        lambda config, backend, state_dir, ingests=None: ConversationHost(
             [HostedPlatform(connector, EventDedupStore(tmp_path / "seen.json"))], backend
         ),
     )

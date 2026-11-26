@@ -171,7 +171,7 @@ from belle_agent.scopes import (
     strictest_tool_levels,
 )
 from belle_agent.second_brain.backend import SecondBrainBackend
-from belle_agent.second_brain.hosted import STATUS_FAILED, SecondBrain, ingest_mark, second_brain_from_config
+from belle_agent.second_brain.hosted import STATUS_FAILED, Ingests, SecondBrain, ingest_mark, second_brain_from_config
 from belle_agent.silence import REPLY_OPTIONAL_KEY, is_no_reply_sentinel, post_tool_instruction
 from belle_agent.skills import command_help_instruction, packaged_skill_text, required_skills_instruction
 from belle_agent.tools.content import ContentToolkit, content_toolkit_from_config
@@ -488,6 +488,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         *,
         scopes: Sequence[Scope] = (),
         second_brain: SecondBrain | None = None,
+        ingests: Ingests | None = None,
         notes_file: Path | None = None,
         scheduling: SchedulingSettings | None = None,
         attached_sessions: AttachedSessionSettings | None = None,
@@ -507,6 +508,8 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         self._backend = backend
         self._scopes = tuple(scopes)
         self._second_brain = second_brain
+        #: What ingests the documents a message carries: the second brain, or one that runs elsewhere.
+        self._ingests = ingests if ingests is not None else second_brain
         self.directory = directory or compile_people(None, None)
         self._scheduling = scheduling
         self._schedule_state_dir = state_dir
@@ -1592,7 +1595,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
 
     def _dispatch_ingest(self, inbound: InboundMessage, read_files: _ReadFiles) -> bool:
         """Start ingesting what a message carries, where its conversation is selected for it."""
-        brain = self._second_brain
+        brain = self._ingests
         # A direct message is a request to the bot, not a document shared with a room.
         public = inbound.chat_type in self._hosted[inbound.platform].platform.public_chat_types
         if brain is None or inbound.trigger == TRIGGER_DM or not brain.ingests_from(
@@ -1606,7 +1609,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         task.add_done_callback(self._tasks.discard)
         return True
 
-    async def _ingest(self, brain: SecondBrain, inbound: InboundMessage, read_files: _ReadFiles) -> None:
+    async def _ingest(self, brain: Ingests, inbound: InboundMessage, read_files: _ReadFiles) -> None:
         identity = inbound.message_id or inbound.event_id
         key = f"brain:{inbound.workspace}:{inbound.conversation}:{identity}"
         if identity and not await self._hosted[inbound.platform].dedup.remember(key):
@@ -2878,11 +2881,13 @@ def host_from_config(
     *,
     state_dir: Path,
     second_brain: SecondBrainBackend | None = None,
+    ingests: Ingests | None = None,
 ) -> ConversationHost:
     """Build a host for the platforms the configuration turns on.
 
     ``second_brain`` is what the corpus reads, summarizes and indexes with. The
     core holds no implementation of it, so whoever starts the host loads one.
+    ``ingests``, where given, ingests what messages carry in place of the host's second brain.
     """
     control = ControlSettings.from_config(config)
     hosted: list[HostedPlatform] = []
@@ -2913,6 +2918,7 @@ def host_from_config(
         backend,
         scopes=scopes,
         second_brain=second_brain_from_config(config, second_brain),
+        ingests=ingests,
         notes_file=state_dir / "turn_notes.json",
         scheduling=scheduling_settings(config),
         attached_sessions=attached_session_settings(config),

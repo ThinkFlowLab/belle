@@ -8,7 +8,7 @@ a model, a parser and an index, comes through one ``SecondBrainBackend``.
 
 import logging
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from belle_agent.backend import read_data_uri
 from belle_agent.platforms.base import MARK_INGEST_DECLINED, MARK_INGEST_EMPTY, MARK_INGEST_FAILED, MARK_INGESTED
@@ -53,6 +53,18 @@ class SecondBrainToolkit:
 
     def get_tool_definitions(self) -> list[dict[str, Any]]:
         return second_brain_tool_definitions()
+
+
+class Ingests(Protocol):
+    """What ingests the documents that a message carries, for the host."""
+
+    def ingests_from(self, conversation: str, *, public: bool = False, encrypted: bool = False) -> bool: ...
+
+    def carries_documents(self, text: str, files: Sequence[Mapping[str, Any]]) -> bool: ...
+
+    async def ingest(self, text: str, files: Sequence[Mapping[str, Any]], meta: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """Return one result per document: its ``status``, and ``doc_id`` and ``reason`` where known."""
+        ...
 
 
 class SecondBrain:
@@ -198,6 +210,7 @@ def second_brain_from_config(config: Mapping[str, Any], backend: SecondBrainBack
 
 __all__ = [
     "NOBODY_LOOKED",
+    "Ingests",
     "SecondBrain",
     "SecondBrainToolkit",
     "ingest_mark",
