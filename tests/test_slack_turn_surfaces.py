@@ -19,8 +19,13 @@ from slack_kit import SlackKit
 from slack_transport import TEAM, click_body
 
 from belle_agent.backend import (
+    ACTIVITY_EVENTS,
+    EVENT_COMPACTION,
+    EVENT_REASONING,
     EVENT_STEP,
+    EVENT_SUBAGENT_UPDATE,
     EVENT_TEXT_DELTA,
+    EVENT_TODO,
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     SUBAGENT,
@@ -70,6 +75,10 @@ scopes:
   - match: {channel: slack}
     delivery: {mode: [all], reply: optional}
 """
+
+
+#: What the activity card shows.
+CARD_EVENTS = {EVENT_TOOL_CALLED, EVENT_TOOL_RESULT, EVENT_SUBAGENT_UPDATE, *ACTIVITY_EVENTS}
 
 
 class Clock:
@@ -231,10 +240,10 @@ def _flat(rich_text: dict | None) -> str:
     ("section", "shown"),
     [
         # The defaults of the Slack section: a card, and no reply shown as it is written.
-        ("platforms: {slack: {enforce_audience: true}}\n", {EVENT_TOOL_CALLED, EVENT_TOOL_RESULT}),
+        ("platforms: {slack: {enforce_audience: true}}\n", CARD_EVENTS),
         (STREAMING, {EVENT_TEXT_DELTA, EVENT_STEP}),
         ("platforms: {slack: {enforce_audience: true, activity_card: false}}\n", set()),
-        ("platforms: {slack: {enforce_audience: true, enable_streaming: true}}\n", {EVENT_TEXT_DELTA, EVENT_STEP, EVENT_TOOL_CALLED, EVENT_TOOL_RESULT}),
+        ("platforms: {slack: {enforce_audience: true, enable_streaming: true}}\n", {EVENT_TEXT_DELTA, EVENT_STEP, *CARD_EVENTS}),
     ],
 )
 async def test_the_connector_shows_what_its_two_settings_turn_on(connected, section, shown):
@@ -775,6 +784,62 @@ async def test_a_subagent_ends_on_its_own_result_and_not_on_a_tool_routed_from_i
     # The subagent tool's own result names no subagent here, as Docker Agent sends it.
     await platform.progress(asked, _result("transfer_task", "c1", "boom", failed=True))
     assert _flat(_tasks(_cards(web)[0])["Subagents"]["output"]) == "helper  :x: 1"
+
+
+async def test_thinking_todos_compaction_and_subagent_states_are_sections_of_one_card(connected, clock):
+    platform, web, _ = await connected(CARD)
+    asked = _asked()
+
+    await platform.progress(asked, TurnEvent(EVENT_REASONING))
+    await platform.progress(asked, TurnEvent(EVENT_TODO, data={"counts": {"completed": 1, "pending": 2}}))
+    # The next snapshot replaces the list: it is the whole list.
+    await platform.progress(asked, TurnEvent(EVENT_TODO, data={"counts": {"completed": 2, "in_progress": 1}}))
+    await platform.progress(asked, TurnEvent(EVENT_SUBAGENT_UPDATE, data={"id": "s1", "name": "research", "state": "running"}))
+    await platform.progress(asked, TurnEvent(EVENT_SUBAGENT_UPDATE, data={"id": "s1", "state": "completed"}))
+    await platform.progress(asked, _called("bash", "c1"))
+    await clock.advance(5)
+
+    (card,) = _cards(web)
+    assert [task["title"] for task in card["blocks"][0]["tasks"]] == ["Thinking", "Todos", "Subagents", "Tools"]
+    tasks = _tasks(card)
+    assert _flat(tasks["Todos"]["details"]) == ":white_check_mark: 2  :zap: 1"
+    assert _flat(tasks["Subagents"]["output"]) == "research  :white_check_mark: 1"
+
+    await platform.progress(asked, TurnEvent(EVENT_COMPACTION, data={
+        "id": "op-1", "state": "started", "processor": "DialogueCompressor",
+        "before": {"messages": 201, "tokens": 685440, "context_percent": 65},
+    }))
+    compaction = _tasks(_cards(web)[0])["Context compression"]
+    assert _flat(compaction["details"]).startswith(":zap: DialogueCompressor")
+    assert "685,440 tokens" in _flat(compaction["details"])
+
+
+async def test_a_turn_that_only_thinks_gets_a_card_and_an_empty_todo_list_opens_none(connected, clock):
+    platform, web, _ = await connected(CARD)
+    await platform.progress(_asked(message_id="1710000002.000100"), TurnEvent(EVENT_TODO, data={"counts": {}}))
+    # A state the card has no wording for is left off.
+    await platform.progress(_asked(message_id="1710000003.000100"), TurnEvent(EVENT_COMPACTION, data={"id": "op", "state": "odd"}))
+    await clock.advance(5)
+    assert _cards(web) == []
+
+    await platform.progress(_asked(), TurnEvent(EVENT_REASONING))
+    await clock.advance(5)
+    (card,) = _cards(web)
+    assert _tasks(card)["Thinking"]["status"] == "in_progress"
+
+
+async def test_a_turn_that_may_stay_silent_shows_its_card_with_its_first_activity(build_world, clock):
+    world = await build_world(CARD + SILENCE_ALLOWED)
+    world.kit.play(ScriptedTurn(activity=(TurnEvent(EVENT_REASONING),), final="", hold_before_final=True))
+    await world.platform.app.deliver(_message("a note"))
+    await world.kit.holding()
+    await clock.advance(60)
+
+    (card,) = _cards(world.platform.web)
+    assert [task["title"] for task in card["blocks"][0]["tasks"]] == ["Thinking"]
+
+    world.kit.release()
+    await world.host.idle()
 
 
 @pytest.mark.parametrize(

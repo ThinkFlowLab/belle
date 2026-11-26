@@ -31,6 +31,16 @@ EVENT_TOOL_RESULT = "tool_result"
 EVENT_SUBAGENT_UPDATE = "subagent_update"
 EVENT_QUESTION = "question"
 EVENT_USAGE = "usage"
+#: The model thinks. Its text, where a backend has it, comes as a ``text_delta`` with ``data["thinking"]``.
+EVENT_REASONING = "reasoning"
+#: The turn's whole todo list: ``data["counts"]`` maps each state (``pending``, ``in_progress``, ``completed``)
+#: to the number of items in it.
+EVENT_TODO = "todo"
+#: One pass that compacts the context: ``data["id"]`` names the pass and ``data["state"]`` is ``started``,
+#: ``completed``, ``noop``, ``skipped`` or ``failed``. It may have ``processor``, ``before`` and ``saved``
+#: (each with ``messages`` and ``tokens``; ``before`` with ``context_percent``, ``saved`` with ``percent``),
+#: ``duration_ms`` and ``error``.
+EVENT_COMPACTION = "compaction"
 EVENT_SUCCEEDED = "succeeded"
 EVENT_FAILED = "failed"
 EVENT_INTERRUPTED = "interrupted"
@@ -43,9 +53,11 @@ TERMINAL_EVENTS: frozenset[str] = frozenset({EVENT_SUCCEEDED, EVENT_FAILED, EVEN
 
 #: What a turn reports of its own work while it runs. A backend declares the kinds it yields, and a
 #: platform shows the kinds it has a surface for.
+#: What a turn reports of its work beside its text, its tools and its subagents.
+ACTIVITY_EVENTS: frozenset[str] = frozenset({EVENT_REASONING, EVENT_TODO, EVENT_COMPACTION})
 PROGRESS_EVENTS: frozenset[str] = frozenset(
     {EVENT_TEXT_DELTA, EVENT_STEP, EVENT_TOOL_CALLED, EVENT_TOOL_RESULT, EVENT_SUBAGENT_UPDATE, EVENT_USAGE}
-)
+) | ACTIVITY_EVENTS
 
 #: ``TurnEvent.data`` key of the subagent's type. A backend sets it on the ``tool_called`` event of a call that
 #: runs a subagent, and tells no more than it knows. It may also set it on that call's ``tool_result``.

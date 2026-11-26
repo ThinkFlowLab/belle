@@ -4,9 +4,17 @@ import asyncio
 
 import httpx
 import pytest
-from test_adapter_wire import C1, FakeOpenCode, _accepted, _PostToolkit, _rest, opencode  # noqa: F401 - `opencode` is a fixture
+from test_adapter_wire import (  # noqa: F401 - `opencode` is a fixture
+    C1,
+    FakeOpenCode,
+    _accepted,
+    _PostToolkit,
+    _rest,
+    opencode,
+)
 
 from belle_agent.backend import (
+    ACTIVITY_EVENTS,
     EVENT_SUCCEEDED,
     EVENT_TEXT_DELTA,
     EVENT_TOOL_CALLED,
@@ -31,8 +39,9 @@ def _tools(events) -> list[tuple[str, dict]]:
     return [(event.kind, dict(event.data)) for event in events if event.kind in (EVENT_TOOL_CALLED, EVENT_TOOL_RESULT)]
 
 
-def test_the_adapter_declares_every_progress_event():
-    assert OpenCodeBackend("http://opencode.test", "password").capabilities().reports == PROGRESS_EVENTS
+def test_the_adapter_declares_every_progress_event_it_reports():
+    # OpenCode reports no thinking stretch, todo list or compaction pass as an event of its own.
+    assert OpenCodeBackend("http://opencode.test", "password").capabilities().reports == PROGRESS_EVENTS - ACTIVITY_EVENTS
 
 
 async def test_a_tool_is_named_as_the_core_knows_it_and_not_as_opencode_advertises_it(opencode, backend):  # noqa: F811

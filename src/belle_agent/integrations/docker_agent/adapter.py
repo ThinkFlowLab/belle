@@ -17,6 +17,7 @@ import httpx
 
 from belle_agent.admission.dedup import EventDedupStore
 from belle_agent.backend import (
+    ACTIVITY_EVENTS,
     APPROVAL,
     CATALOG_EXPERTS,
     CATALOG_MODELS,
@@ -433,7 +434,7 @@ class DockerAgentBackend:
             )
             | experts,
             tool_name_format=f"{TOOLSET}_{{name}}",
-            reports=PROGRESS_EVENTS,
+            reports=PROGRESS_EVENTS - ACTIVITY_EVENTS,
             tool_content=self._content.get(self._default_model, frozenset()),
             tool_content_by_model=self._content,
             catalog=frozenset({CATALOG_MODELS, CATALOG_SKILLS} | {kind for kind, names in listed.items() if names}),

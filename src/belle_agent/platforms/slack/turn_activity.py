@@ -11,16 +11,27 @@ the turn ends.
 """
 
 import logging
+import time
 from collections.abc import Mapping
 from typing import Any
 
-from belle_agent.backend import EVENT_TOOL_CALLED, SUBAGENT, TurnEvent
+from belle_agent.backend import (
+    EVENT_COMPACTION,
+    EVENT_REASONING,
+    EVENT_SUBAGENT_UPDATE,
+    EVENT_TODO,
+    EVENT_TOOL_CALLED,
+    SUBAGENT,
+    TurnEvent,
+)
 from belle_agent.click_notices import stop_notice
 from belle_agent.platforms.base import ENDED_SILENT, MARK_FAILED, MARK_STOPPED, InboundMessage, InboundStop
 from belle_agent.platforms.slack.activity import (
+    _COMPRESSION_STATES,
     _RUN_DONE,
     _RUN_FAILED,
     _RUN_RUNNING,
+    _RUN_UNREPORTED,
     STOP_ACTION_ID,
     ActivityCardRenderer,
     ActivityCardState,
@@ -36,6 +47,11 @@ logger = logging.getLogger(__name__)
 
 #: The setting that turns the surface on, as the host names it at start.
 ACTIVITY_SETTING = "platforms.slack.activity_card"
+#: The row state of each subagent state of ``EVENT_SUBAGENT_UPDATE``.
+_SUBAGENT_STATES = {
+    "running": _RUN_RUNNING, "completed": _RUN_DONE, "failed": _RUN_FAILED,
+    "cancelled": _RUN_UNREPORTED, "unreported": _RUN_UNREPORTED,
+}
 
 
 class SlackTurnActivity(ActivityCardRenderer):
@@ -100,6 +116,45 @@ class SlackTurnActivity(ActivityCardRenderer):
                 await self._track_subagent_run(key, record, call_id, run_label(subagent, "subagent"), state)
             else:
                 await self._track_tool_result(record, call_id, state)
+
+    async def _show_work(self, inbound: InboundMessage, event: TurnEvent) -> None:
+        """Fold thinking, the todo list, a context compaction or a subagent's state into the card of its turn."""
+        key = self._activity_key(inbound)
+        if key is None or self._client is None:
+            return
+        data = event.data
+        async with self._activity_lock:
+            if event.kind == EVENT_TODO and not data.get("counts") and key not in self._activity_records:
+                return
+            if event.kind == EVENT_COMPACTION and (
+                str(data.get("state") or "") not in _COMPRESSION_STATES or not str(data.get("id") or "")
+            ):
+                return
+            if event.kind == EVENT_SUBAGENT_UPDATE and (
+                str(data.get("state") or "") not in _SUBAGENT_STATES or not str(data.get("id") or "")
+            ):
+                return
+            record = self._activity_state.record(
+                key, thread_ts=inbound.reply_thread or "", session_id=inbound.thread or inbound.message_id,
+            )
+            record.reopen()
+            record.touched_at = time.monotonic()
+            if event.kind == EVENT_SUBAGENT_UPDATE:
+                state = str(data["state"])
+                await self._track_subagent_run(
+                    key, record, str(data["id"]), run_label(data.get("name"), "subagent"), _SUBAGENT_STATES[state],
+                    closed=state == "unreported",
+                )
+                return
+            if event.kind == EVENT_REASONING:
+                record.note_reasoning()
+            elif event.kind == EVENT_TODO:
+                record.todo_counts = dict(data.get("counts") or {})
+            else:
+                # Compaction ends the current thinking stretch.
+                record.end_reasoning()
+                record.note_compression(str(data["id"]), str(data["state"]), data)
+            await self._arm_or_refresh(key, record, force=event.kind == EVENT_COMPACTION)
 
     async def _post_activity_card(self, key: tuple[str, str], record: Any) -> bool:
         posted = await super()._post_activity_card(key, record)

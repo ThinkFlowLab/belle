@@ -76,6 +76,8 @@ class ScriptedTurn(ModelTurn):
     crash_mid_reply: bool = False
     #: Wait for the kit's ``release()`` once the tool calls are made, before any of the final is written.
     hold_before_final: bool = False
+    #: Report these after the first step, before the tool calls: thinking, todos and the like.
+    activity: tuple[TurnEvent, ...] = ()
 
 
 class ScriptedBackend:
@@ -192,6 +194,8 @@ class ScriptedBackend:
                 yield TurnEvent(EVENT_INTERRUPTED)
                 return
             yield TurnEvent(EVENT_STEP)
+            for event in turn.activity:
+                yield event
             if turn.ask is not None:
                 # A question Belle invents: the turn pauses here, with no further work, until it is answered.
                 prompt, options = turn.ask

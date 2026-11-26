@@ -9,7 +9,15 @@ What the turn is doing is ``turn_activity``.
 from collections.abc import Mapping
 from typing import Any
 
-from belle_agent.backend import EVENT_STEP, EVENT_TEXT_DELTA, EVENT_TOOL_CALLED, EVENT_TOOL_RESULT, TurnEvent
+from belle_agent.backend import (
+    ACTIVITY_EVENTS,
+    EVENT_STEP,
+    EVENT_SUBAGENT_UPDATE,
+    EVENT_TEXT_DELTA,
+    EVENT_TOOL_CALLED,
+    EVENT_TOOL_RESULT,
+    TurnEvent,
+)
 from belle_agent.platforms.base import InboundMessage
 from belle_agent.platforms.slack.activity import STOP_ACTION_ID
 from belle_agent.platforms.slack.turn_activity import ACTIVITY_SETTING, SlackTurnActivity
@@ -34,7 +42,8 @@ class SlackTurnSurfaces(SlackTurnStream, SlackTurnActivity):
         if self._streams_replies():
             shown.update({EVENT_TEXT_DELTA: STREAMING_SETTING, EVENT_STEP: STREAMING_SETTING})
         if self.config.activity_card:
-            shown.update({EVENT_TOOL_CALLED: ACTIVITY_SETTING, EVENT_TOOL_RESULT: ACTIVITY_SETTING})
+            shown.update({kind: ACTIVITY_SETTING for kind in (
+                EVENT_TOOL_CALLED, EVENT_TOOL_RESULT, EVENT_SUBAGENT_UPDATE, *ACTIVITY_EVENTS)})
         return shown
 
     async def begin(self, inbound: InboundMessage) -> None:
@@ -46,6 +55,8 @@ class SlackTurnSurfaces(SlackTurnStream, SlackTurnActivity):
             await self._show_reply(inbound, event)
         elif event.kind in (EVENT_TOOL_CALLED, EVENT_TOOL_RESULT):
             await self._show_activity(inbound, event)
+        elif event.kind in (EVENT_SUBAGENT_UPDATE, *ACTIVITY_EVENTS):
+            await self._show_work(inbound, event)
 
     async def conclude(self, inbound: InboundMessage, state: str, final: str = "") -> bool:
         """End the reply that was shown, then settle the card. Return whether the reply became ``final``."""

@@ -9,13 +9,16 @@ from jiuwenswarm.extensions.sdk.host_types import EventType, Message, ReqMethod
 
 from belle_agent.backend import (
     DUPLICATE,
+    EVENT_COMPACTION,
     EVENT_FAILED,
     EVENT_INTERRUPTED,
     EVENT_QUESTION,
+    EVENT_REASONING,
     EVENT_STEP,
     EVENT_SUBAGENT_UPDATE,
     EVENT_SUCCEEDED,
     EVENT_TEXT_DELTA,
+    EVENT_TODO,
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     NOT_ANSWERED,
@@ -172,6 +175,47 @@ async def test_subtask_updates_report_backend_subagent_state() -> None:
     assert [(item.kind, item.data.get("state")) for item in seen] == [
         (EVENT_SUBAGENT_UPDATE, "running"), (EVENT_SUBAGENT_UPDATE, "completed"),
         (EVENT_SUCCEEDED, None)]
+
+
+async def test_thinking_todos_compaction_and_subagent_tools_become_card_events() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, subagent_tools=False)
+    events, first = await started(turns, gateway, request())
+    compaction = {"event_type": "context.compression_state", "operation_id": "op-1", "status": "completed",
+                  "processor": "DialogueCompressor", "saved": {"tokens": 10}, "summary": "what was folded"}
+    for msg in (
+        event("p1", EventType.CHAT_REASONING, {"content": "secret thoughts"}),
+        event("p1", EventType.TODO_UPDATED, {"todos": [{"status": "completed", "content": "a"}, {"content": "b"}]}),
+        event("p1", None, compaction),
+        # The roster reports a subagent. For a channel that shows the roster, the tool that starts it is no tool row.
+        event("p1", EventType.CHAT_TOOL_CALL, {"tool_call": {"name": "task_tool", "tool_call_id": "t1"}}),
+        event("p1", EventType.CHAT_TOOL_RESULT, {"tool_result": {"tool_name": "task_tool", "tool_call_id": "t1"}}),
+        event("p1", EventType.CHAT_FINAL, {"content": "done"}),
+    ):
+        assert turns.deliver(msg)
+    seen = [await first, *[item async for item in events]]
+    assert [(item.kind, dict(item.data)) for item in seen] == [
+        (EVENT_REASONING, {}),
+        (EVENT_TODO, {"counts": {"completed": 1, "pending": 1}}),
+        # Nothing the compressor wrote crosses.
+        (EVENT_COMPACTION, {"id": "op-1", "state": "completed", "processor": "DialogueCompressor", "saved": {"tokens": 10}}),
+        (EVENT_SUCCEEDED, {}),
+    ]
+    assert {EVENT_REASONING, EVENT_TODO, EVENT_COMPACTION} <= turns.capabilities().reports
+
+
+async def test_a_channel_that_shows_no_roster_keeps_the_tool_rows_of_its_subagents() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    events, first = await started(turns, gateway, request())
+    for msg in (
+        event("p1", EventType.CHAT_TOOL_CALL, {"tool_call": {"name": "task_tool", "tool_call_id": "t1"}}),
+        event("p1", EventType.CHAT_TOOL_RESULT, {"tool_result": {"tool_name": "task_tool", "tool_call_id": "t1"}}),
+        event("p1", EventType.CHAT_FINAL, {"content": "done"}),
+    ):
+        assert turns.deliver(msg)
+    seen = [await first, *[item async for item in events]]
+    assert [item.kind for item in seen] == [EVENT_TOOL_CALLED, EVENT_TOOL_RESULT, EVENT_SUCCEEDED]
 
 
 PERMISSION = {

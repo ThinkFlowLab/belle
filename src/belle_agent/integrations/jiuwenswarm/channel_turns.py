@@ -25,13 +25,16 @@ from belle_agent.backend import (
     CATALOG_SKILLS,
     CATALOG_SUBAGENTS,
     DUPLICATE,
+    EVENT_COMPACTION,
     EVENT_FAILED,
     EVENT_INTERRUPTED,
     EVENT_QUESTION,
+    EVENT_REASONING,
     EVENT_STEP,
     EVENT_SUBAGENT_UPDATE,
     EVENT_SUCCEEDED,
     EVENT_TEXT_DELTA,
+    EVENT_TODO,
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     NOT_ANSWERED,
@@ -53,7 +56,7 @@ from belle_agent.backend import (
 )
 from belle_agent.integrations.jiuwenswarm.step_text import StepText
 from belle_agent.models import ConfiguredModels
-from belle_agent.platforms.slack.activity import tool_call_event, tool_result_event
+from belle_agent.platforms.slack.activity import compression_event, todo_snapshot, tool_call_event, tool_result_event
 from belle_agent.platforms.slack.file_transfer import (
     attachment_params,
     describe_downloaded_attachments,
@@ -79,6 +82,10 @@ CATALOG_REQUESTS: Mapping[str, tuple[ReqMethod, dict[str, Any], str]] = {
     CATALOG_EXPERTS: (ReqMethod.AGENT_TEMPLATES_LIST, {"filter": "local"}, "templates"),
     CATALOG_SUBAGENTS: (ReqMethod.SUBAGENTS_LIST, {}, "subagents"),
 }
+#: The tools that run a subagent. Their ``chat.subtask_update`` events report it as well.
+SUBAGENT_TOOLS = frozenset({"task_tool", "subagent_spawn", "subagent_wait"})
+#: What a ``context.compression_state`` event tells of its pass, as ``EVENT_COMPACTION`` names it.
+_COMPACTION_FIELDS = ("processor", "before", "saved", "duration_ms", "error")
 #: Reads a JiuwenSwarm question's options: each label and the value its answer sends.
 _PRESENTER = QuestionPresenter(action_id_prefix="", option_style=lambda intent, value: "", logger=logger)
 
@@ -178,6 +185,7 @@ class JiuwenSwarmTurns:
         user_key: str,
         models: Callable[[], ConfiguredModels] = ConfiguredModels,
         session_id: Callable[[str], str] = str,
+        subagent_tools: bool = True,
     ) -> None:
         self._route = route
         self._channel = channel
@@ -185,6 +193,9 @@ class JiuwenSwarmTurns:
         self._user_key = user_key
         self._models = models
         self._session_id = session_id
+        #: Report the calls of ``SUBAGENT_TOOLS`` as tool events. A channel that shows the roster of subagents shows
+        #: each subagent once without them.
+        self._subagent_tools = subagent_tools
         self._running: dict[str, _Running] = {}
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         #: The requests that wait for one reply, such as a catalog, by request id.
@@ -202,7 +213,7 @@ class JiuwenSwarmTurns:
                 "subagents_available", "subagent_required", "model", "system_additions", "withhold_final",
             }),
             reports=frozenset({EVENT_TEXT_DELTA, EVENT_STEP, EVENT_TOOL_CALLED, EVENT_TOOL_RESULT,
-                               EVENT_SUBAGENT_UPDATE}),
+                               EVENT_SUBAGENT_UPDATE, EVENT_REASONING, EVENT_TODO, EVENT_COMPACTION}),
             catalog=frozenset({CATALOG_MODELS, *CATALOG_REQUESTS}),
             scheduler="jiuwenswarm",
         )
@@ -336,12 +347,26 @@ class JiuwenSwarmTurns:
             return [TurnEvent(EVENT_STEP)] * stepped + [TurnEvent(EVENT_TEXT_DELTA, text=_content(msg))]
         if kind == EventType.CHAT_TOOL_CALL and (called := tool_call_event(payload)):
             name, call_id, _ = called
+            if name in SUBAGENT_TOOLS and not self._subagent_tools:
+                return []
             return [TurnEvent(EVENT_TOOL_CALLED, data={"name": name, "call_id": call_id})]
         if kind == EventType.CHAT_TOOL_RESULT and (result := tool_result_event(payload)):
             name, call_id, state = result
             running.stepped = True
             running.texts.setdefault(str(msg.id or ""), StepText()).step()
+            if name in SUBAGENT_TOOLS and not self._subagent_tools:
+                return []
             return [TurnEvent(EVENT_TOOL_RESULT, data={"name": name, "call_id": call_id, "failed": state == "failed"})]
+        if kind == EventType.CHAT_REASONING:
+            return [TurnEvent(EVENT_REASONING)]
+        if kind == EventType.TODO_UPDATED and (counts := todo_snapshot(payload)) is not None:
+            return [TurnEvent(EVENT_TODO, data={"counts": counts})]
+        if (body := compression_event(payload)) is not None:
+            pass_id, state = str(body.get("operation_id") or "").strip(), str(body.get("status") or "").strip().lower()
+            if not pass_id or not state:
+                return []
+            fields = {key: body[key] for key in _COMPACTION_FIELDS if key in body}
+            return [TurnEvent(EVENT_COMPACTION, data={"id": pass_id, "state": state, **fields})]
         if kind == EventType.CHAT_SUBTASK_UPDATE and (subagent_id := payload.get("subagent_id")):
             outcome = str(payload.get("turn_outcome") or "").lower()
             status = str(payload.get("status") or "").lower()

@@ -2377,14 +2377,18 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
 
     @staticmethod
     def _settle_shown(platform: Platform, capabilities: BackendCapabilities) -> frozenset[str]:
-        """Name each setting of a platform that shows a kind of event this backend does not report."""
+        """Name each setting of a platform that shows no kind of event this backend reports."""
         shows = getattr(platform, "shows", None)
         shows = shows if isinstance(shows, Mapping) else {}
         unfed: dict[str, list[str]] = {}
         for kind, setting in sorted(shows.items()):
             if kind not in capabilities.reports:
                 unfed.setdefault(setting, []).append(kind)
+        # A setting shows something while the backend reports one of its kinds.
+        fed = {setting for kind, setting in shows.items() if kind in capabilities.reports}
         for setting, kinds in unfed.items():
+            if setting in fed:
+                continue
             logger.warning(
                 "%s is set for %s but backend %s reports no %s event. That setting shows nothing",
                 setting,

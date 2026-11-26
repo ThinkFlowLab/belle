@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from belle_agent.backend import (
+    ACTIVITY_EVENTS,
     APPROVAL,
     CATALOG_EXPERTS,
     CATALOG_MODELS,
@@ -855,7 +856,7 @@ class OpenCodeBackend:
             ),
             tool_levels=TOOL_LEVELS,
             tool_name_format=f"{MCP_SERVER}_{{name}}",
-            reports=PROGRESS_EVENTS,
+            reports=PROGRESS_EVENTS - ACTIVITY_EVENTS,
             tool_content=_content_types(self._wire.model_input),
             tool_content_by_model=self._model_content,
             catalog=frozenset({CATALOG_MODELS, CATALOG_SKILLS, CATALOG_EXPERTS, CATALOG_SUBAGENTS}),
