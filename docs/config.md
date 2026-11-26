@@ -79,10 +79,10 @@ backend: ${BELLE_BACKEND}       # opencode, or acp
 backends:
   opencode:
     url: ${OPENCODE_URL}
-    tools: {bind: 0.0.0.0, port: 18300, url: ${BELLE_TOOLS_URL}}
+    tools: {bind: 0.0.0.0, port: 18300, url: '${BELLE_TOOLS_URL}'}
   acp:
     profile: opencode
-    tools: {bind: 0.0.0.0, port: 18300, url: ${BELLE_TOOLS_URL}}
+    tools: {bind: 0.0.0.0, port: 18300, url: '${BELLE_TOOLS_URL}'}
     profiles:
       opencode:
         socket: ${BELLE_ACP_SOCKET}
