@@ -211,6 +211,7 @@ class JiuwenSwarmTurns:
         user_key: str,
         models: Callable[[], ConfiguredModels] = ConfiguredModels,
         session_id: Callable[[str], str] = str,
+        prepare: Callable[[Message], Awaitable[None]] | None = None,
         subagent_tools: bool = True,
     ) -> None:
         self._route_message = route
@@ -219,6 +220,8 @@ class JiuwenSwarmTurns:
         self._user_key = user_key
         self._models = models
         self._session_id = session_id
+        #: What adds a channel's own fields to a turn's ``chat.send`` request before it is routed.
+        self._prepare = prepare
         #: Report the calls of ``SUBAGENT_TOOLS`` as tool events. A channel that shows the roster of subagents shows
         #: each subagent once without them.
         self._subagent_tools = subagent_tools
@@ -343,6 +346,11 @@ class JiuwenSwarmTurns:
             metadata=metadata,
         )
 
+    async def _prepared(self, message: Message) -> Message:
+        if self._prepare is not None:
+            await self._prepare(message)
+        return message
+
     def request_message(self, request: TurnRequest) -> Message:
         """The ``chat.send`` request of one turn."""
         text = "\n\n".join(part for part in (request.text, *request.scope.system_additions) if part.strip())
@@ -372,7 +380,7 @@ class JiuwenSwarmTurns:
         running = _Running(request, ids={request.request_id}, current=request.request_id)
         self._running[request.conversation] = running
         try:
-            await self._route(self.request_message(request))
+            await self._route(await self._prepared(self.request_message(request)))
             while True:
                 event = await running.events.get()
                 yield event

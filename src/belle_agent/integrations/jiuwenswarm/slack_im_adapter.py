@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -24,6 +25,9 @@ _DEFAULT_REFRESH_INTERVAL_SECONDS = 300.0
 _DEFAULT_HISTORY_HOURS = 24.0
 # The inbound pipeline requests at most 500 messages by default.
 _MAX_CACHED_MESSAGES = 500
+
+#: A user mention as Slack writes it in message text.
+_MENTION = re.compile(r"<@([UW][A-Z0-9]+)(?:\|[^>]*)?>")
 
 # ``conversations.history`` is only meaningful for the channel types the
 # toolkit itself accepts.
@@ -295,3 +299,48 @@ class SlackIMPlatformAdapter:
             if candidate:
                 metadata.update(patch)
         return candidate
+
+
+def _mentioned_user_ids(text: str) -> list[str]:
+    """The users ``text`` mentions, in order and once each."""
+    return list(dict.fromkeys(_MENTION.findall(text or "")))
+
+
+async def apply_avatar_context(
+    adapter: SlackIMPlatformAdapter, message: Any, *, principal_user_id: str, enable_memory: bool, bot_user_id: str = "",
+) -> bool:
+    """Route a channel turn's request through the group avatar pipeline. A direct message keeps none of it.
+
+    Return whether the request now carries the avatar's fields.
+    """
+    metadata = message.metadata
+    if str(metadata.get("slack_channel_type") or "") == "im":
+        return False
+    if bot_user_id:
+        adapter.set_bot_user_id(bot_user_id)
+    channel_id = str(metadata.get("slack_channel_id") or "")
+    user_id = str(metadata.get("slack_user_id") or "")
+    message_ts = str(metadata.get("slack_message_ts") or "")
+    text = str((message.params or {}).get("content") or "")
+    await adapter.observe_message(
+        channel_id=channel_id, channel_type=str(metadata.get("slack_channel_type") or "channel"),
+        user_id=user_id, text=text, message_ts=message_ts,
+    )
+    metadata.update(
+        im_platform="slack",
+        # The inbound and the outbound pipelines read different chat-type keys.
+        chat_type="group",
+        im_chat_type="group",
+        im_sender_user_id=user_id,
+        # The avatar's relevance reads the channel's history across its threads.
+        im_thread_id=channel_id,
+        timestamp_ms=_timestamp_ms(message_ts),
+        avatar_mode=True,
+        principal_user_id=principal_user_id,
+        triggering_user_id=user_id,
+    )
+    if mentioned := _mentioned_user_ids(text):
+        metadata["im_mentioned_user_ids"] = mentioned
+    message.group_digital_avatar = True
+    message.enable_memory = enable_memory
+    return True
