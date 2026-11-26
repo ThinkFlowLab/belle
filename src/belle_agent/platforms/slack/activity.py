@@ -85,8 +85,6 @@ _MIN_COMPRESSION_ELAPSED_SECONDS = 1.0
 _MAX_COMPRESSION_RUNS = 16
 _THINKING_RUNNING_EMOJI = "zap"
 _THINKING_ENDED_EMOJI = "hourglass"
-_ACTIVITY_TITLE_WORKING = progress.TITLE_WORKING
-_ACTIVITY_TITLE_DONE = progress.TITLE_DONE
 _ACTIVITY_TITLE_FAILED = progress.TITLE_FAILED
 _ACTIVITY_TITLE_STOPPED = progress.TITLE_STOPPED
 _ERROR_CARD_TITLE = "Harness error"
@@ -97,7 +95,6 @@ _MAX_CARD_DETAIL_LINES = 8
 _MAX_RUNNING_TOOL_LINES = 4
 _MAX_CLOSED_ACTIVITY_RECORDS = 32
 _ACTIVITY_RECORD_TIMEOUT_SECONDS = 3600.0
-_MAX_ACTIVITY_REQUEST_ALIASES = 64
 _TODO_STATES = frozenset(state for state, _ in _TODO_STATE_EMOJI)
 
 
@@ -106,40 +103,12 @@ def subagent_run_id(subagent_id: str) -> str:
     return f"subagent:{subagent_id}"
 
 
-def subagent_type_label(arguments: Any) -> str:
-    if isinstance(arguments, str):
-        try:
-            arguments = json.loads(arguments)
-        except (TypeError, ValueError):
-            return "subagent"
-    if not isinstance(arguments, Mapping):
-        return "subagent"
-    return run_label(arguments.get("subagent_type"), "subagent")
-
-
 def tool_event_body(payload: Any, nested_key: str) -> Mapping[str, Any] | None:
     """Accept flattened and nested tool payloads."""
     if not isinstance(payload, dict):
         return None
     nested = payload.get(nested_key)
     return nested if isinstance(nested, Mapping) else payload
-
-
-def posting_refusal_code(payload: Any) -> str:
-    """Read the error code after the runtime classifies a posting call as failed."""
-    body = tool_event_body(payload, "tool_result")
-    if body is None:
-        return ""
-    for key in ("raw_output", "result"):
-        result = body.get(key)
-        if isinstance(result, str):
-            try:
-                result = json.loads(result)
-            except (TypeError, ValueError):
-                continue
-        if isinstance(result, Mapping) and (code := str(result.get("error") or "").strip()):
-            return code
-    return ""
 
 
 def tool_call_event(payload: Any) -> tuple[str, str, Any] | None:
@@ -313,11 +282,10 @@ class _SlackActivityRecord(progress.TurnProgress):
 
 
 class ActivityCardState:
-    """Own activity records, resumed-request aliases, and their async lock."""
+    """Own activity records and their async lock."""
 
     def __init__(self) -> None:
         self.records: dict[tuple[str, str], _SlackActivityRecord] = {}
-        self.request_aliases: dict[str, str] = {}
         self.lock = asyncio.Lock()
 
     def clear(self) -> None:
@@ -325,7 +293,6 @@ class ActivityCardState:
             if record.post_timer is not None:
                 record.post_timer.cancel()
         self.records.clear()
-        self.request_aliases.clear()
 
     def _prune_closed(self) -> None:
         cutoff = time.monotonic() - _ACTIVITY_RECORD_TIMEOUT_SECONDS
@@ -339,20 +306,11 @@ class ActivityCardState:
             del self.records[oldest]
             closed.remove(oldest)
 
-    def remember_alias(self, resumed_id: str, original_id: str) -> None:
-        if not resumed_id or not original_id:
-            return
-        original_id = self.request_aliases.get(original_id, original_id)
-        if resumed_id == original_id:
-            return
-        while len(self.request_aliases) >= _MAX_ACTIVITY_REQUEST_ALIASES:
-            self.request_aliases.pop(next(iter(self.request_aliases)))
-        self.request_aliases[resumed_id] = original_id
 
     def key(self, request_id: str, channel_id: str) -> tuple[str, str] | None:
         if not request_id or not channel_id:
             return None
-        return self.request_aliases.get(request_id, request_id), channel_id
+        return request_id, channel_id
 
     def record(
         self, key: tuple[str, str], *, thread_ts: str, session_id: str
@@ -787,8 +745,6 @@ class ActivityCardRenderer:
     def _activity_block_kind(cls, record: _SlackActivityRecord) -> str:
         return slack_blocks.BLOCK_KIND_INTERACTIVE if cls._stop_blocks(record) else slack_blocks.BLOCK_KIND_CHROME
 
-    def _remember_activity_alias(self, resumed_id: str, original_id: str) -> None:
-        self._activity_state.remember_alias(resumed_id, original_id)
 
     async def _track_tool_call(
         self, key: tuple[str, str], record: _SlackActivityRecord, call_id: str, name: str

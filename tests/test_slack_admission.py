@@ -12,12 +12,10 @@ from belle_agent.platforms.slack.admission import (
     PendingEvent,
     SlackMessageOrigin,
     SlackTurnInitiator,
-    app_messages_note,
     click_identity,
     event_gate,
     event_identity,
     is_reply_to_bot,
-    message_route,
     non_user_content_outcome,
 )
 
@@ -33,10 +31,6 @@ def test_message_admission_and_addressing():
         {"bot_id": "B-BOT", "user": "U-SENDER"},
         mode=APP_MESSAGES_LISTED, app_ids=frozenset({"A-ALLOWED"}), bot_id="B-BOT", bot_user_id="U-BOT",
     ) == "ignored:posted-by-this-bot"
-    assert app_messages_note(
-        {"bot_id": "B-OTHER", "app_id": "A-ALLOWED"},
-        mode=APP_MESSAGES_LISTED, app_ids=frozenset({"A-ALLOWED"}),
-    ) == " app_messages=listed app_id=A-ALLOWED"
 
 
 @pytest.mark.parametrize("slack_user", ["USLACK", "USLACKBOT"])
@@ -58,13 +52,7 @@ def test_slack_posts_as_an_app_and_its_direct_message_starts_nothing(slack_user)
     ) is None
 
 
-def test_trigger_priority_and_nonmessage_identity_gate():
-    event = {"ts": "2", "thread_ts": "1", "parent_user_id": "U-BOT", "files": [{"id": "F1"}]}
-    triggers = {"reply", "url", "has_file"}
-    assert message_route(triggers, event, "https://example.com", bot_user_id="U-BOT", leading_mention=False,
-                         mentions_bot_id=False, ingesting=True) == ("reply", "")
-    assert message_route(triggers, event, "", bot_user_id="U-BOT", leading_mention=True,
-                         mentions_bot_id=False, ingesting=False) == ("", "ignored:leading-bot-mention-handled-as-app_mention")
+def test_the_nonmessage_identity_gate():
     assert event_gate({"type": "reaction_added", "user": "U1", "item": {"channel": "C1"}}, "U-BOT") == (
         "U1", "C1", ""
     )

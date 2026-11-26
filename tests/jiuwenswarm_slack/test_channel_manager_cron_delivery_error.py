@@ -16,9 +16,7 @@ import pytest
 
 from jiuwenswarm.common.schema.message import EventType, Message
 from jiuwenswarm.gateway.channel_manager.channel_manager import ChannelManager
-from belle_agent.integrations.jiuwenswarm.slack_channel import (
-    SlackDeliveryError,
-)
+from belle_agent.platforms.slack.delivery import SlackDeliveryError
 
 
 class _FakeHandler:

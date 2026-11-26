@@ -107,24 +107,6 @@ def event_turn_instruction(*, anchored_on_a_message: bool) -> str:
     )
 
 
-def message_turn_text(
-    text: str, *, message_ts: str, thread_ts: str, trigger: str,
-    prompt: str, buffered_events: str, silence_instruction: str,
-) -> str:
-    """Append the connector's facts and policy after a user's message."""
-    envelope = location_label(message_ts, thread_ts)
-    label = trigger_label(trigger, has_prompt=bool(prompt))
-    if label:
-        envelope = f"{envelope} {label}".strip()
-    appended = [
-        part for part in (
-            envelope, buffered_events, prompt if prompt and prompt not in text else "",
-            silence_instruction,
-        ) if part
-    ]
-    return "\n\n".join([text, *appended]) if appended else text
-
-
 def event_turn_text(
     record: Mapping[str, Any], *, anchor_ts: str, anchor_thread_ts: str,
     anchored: bool, buffered_events: str, prompt: str,
@@ -144,12 +126,3 @@ def event_turn_text(
             silence_instruction,
         ) if part
     )
-
-
-def append_turn_advice(text: str, advice: str, *, suffixes: tuple[str, ...]) -> str:
-    """Place routing advice before a final silence instruction, if present."""
-    for fragment in suffixes:
-        suffix = f"\n\n{fragment}"
-        if text.endswith(suffix):
-            return text[:-len(suffix)] + f"\n\n{advice}" + suffix
-    return f"{text}\n\n{advice}"

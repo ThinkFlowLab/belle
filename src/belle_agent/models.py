@@ -60,11 +60,3 @@ class ConfiguredModels:
         if self.aliases:
             listed += f" (or the aliases {', '.join(self.aliases)})"
         return listed
-
-    def describe_fallback(self) -> str:
-        """Name the model a dropped override leaves the channel on."""
-        return (
-            f"the default model {self.default}"
-            if self.default
-            else "whatever model the server defaults to"
-        )

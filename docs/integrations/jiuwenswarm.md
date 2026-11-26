@@ -89,6 +89,20 @@ channels:
 
 `allowed_channel_ids`, `allow_from`, and related connection keys stay under
 JiuwenSwarm’s `channels.slack` as described in [Slack connector](../platforms/slack.md).
+Belle joins them with its `platforms.slack` before the channel starts.
+JiuwenSwarm's template sets `channels.slack.session: thread`. Belle accepts
+that value and refuses `channel` there, with an error that names the scope key
+`delivery.session`.
+
+The channel runs Belle's conversation host in the Gateway, over Belle's Slack
+connector, as the [Mattermost channel](#mattermost-channel-experimental) does.
+Each message that the scopes admit is one `chat.send` request to the
+AgentServer, which runs the turn. The channel also posts what JiuwenSwarm
+sends with no turn of the host: a cron run's placeholder card, which its
+result rewrites; a heartbeat run, shown as it is written; and a file that a
+turn sends. Such a push goes to the channel and thread its request names,
+then to the conversation of its session, then to `default_channel_id`. A push
+that reaches none of them fails, and JiuwenSwarm reports a failed cron push.
 
 ### 4. Belle config
 
@@ -132,7 +146,6 @@ platforms:
     enforce_audience: true
     bot_name: Belle
     command_name: belle
-    group_chat_mode: all
     decision_forward: true
     decision_questions_file: /path/to/your-clone/examples/config/slack-decision-questions.json
 
@@ -171,8 +184,7 @@ scopes:
 Replace `C0WELCOME` with an allowed conversation ID.
 Belle also reads `people`, `roles`, `models`, and `second_brain` from that file.
 
-`platforms.slack.group_chat_mode: all` (global) or `delivery.mode: [all]` (per scope) lets
-the bot read all messages in matching rooms.
+`delivery.mode: [all]` lets the bot read all messages in matching rooms.
 `delivery.reply: optional` lets the bot stay silent when appropriate.
 In this example only multi-person conversations may stay silent. DMs require
 answers.
@@ -194,7 +206,7 @@ error `turn_ended`:
 
 - A call that comes after its request ended runs nothing, also while a later
   request of the same session runs. Examples of a later request are a new
-  message, a steered message, a resumed answer and a heartbeat.
+  message, a resumed answer and a heartbeat.
 - A call of a request that the AgentServer cancels runs nothing from the time
   that the cancel reaches the request's task.
 - A call that Belle refused stays refused for the life of the agent session,
@@ -327,8 +339,10 @@ other harnesses.
 | Second-brain ingest | The Gateway sends the files and links of each message that `second_brain.ingest.channels` selects to the AgentServer, which ingests them. The AgentServer must share the Gateway's filesystem, as on Slack. Otherwise the channel ingests nothing. Retrieval works on every channel, because the AgentServer's second-brain rail serves the turns of every channel. |
 | Cron jobs | A job cannot have `mattermost` or `matrix` as its target. A target needs a delivery address, and JiuwenSwarm's extension SDK has no address type for an extension's channel. JiuwenSwarm would take such a job and push it to another channel. Belle refuses `cron_create_job`, `cron_update_job`, and the `add` and `update` actions of `cron` with `cron_target_unavailable` when the job's delivery channel (`delivery.channel`, else `targets`) names Mattermost or Matrix. In a Mattermost or Matrix turn, it also refuses a new job whose delivery channel is left out or empty, because that means the turn's conversation. A job may still target another channel that delivers jobs. |
 | Heartbeat follow-ups | A Mattermost or Matrix conversation gets none. A heartbeat run is a turn that the AgentServer starts, and these channels post only the turns that they started. In a Mattermost or Matrix turn, Belle refuses `heartbeat_create_job` with `heartbeat_unavailable`. |
-| `post_message` to the turn's own channel | The channel posts the turn's final text after it. The host does not see the AgentServer's tool calls. |
-| A question with no options | The turn fails, because a button cannot give a typed answer. |
+| `post_message` to the turn's own channel | The channel posts the turn's final text after it, on Slack too. The host does not see the AgentServer's tool calls. In a conversation with `delivery.reply: optional`, the final is withheld under the default `delivery.silence: post_tool`, and posted unless it is `NO_REPLY` under `sentinel`. See [Let a turn stay silent](../scopes.md#let-a-turn-stay-silent). |
+| A question with no options | On Mattermost and Matrix, the turn fails, because a button or a poll cannot give a typed answer. On Slack, the person types the answer. |
+| A message sent during a turn | It waits for a turn of its own, also under `delivery.mid_turn: steer`. JiuwenSwarm takes no message into a running turn. |
+| A turn that Belle ends | A stop sends `chat.cancel` for the turn's session. A turn that Belle ends itself, at its time bound, its budget, or a question that it cannot show, ends only in Belle: JiuwenSwarm's execution goes on, and Belle ignores its later events. An answer to a question of a turn that has ended is not sent. |
 | Slack, Mattermost, and Matrix in one JiuwenSwarm | Untried. Each tool name, such as `post_message`, belongs to the first channel whose request mounts it. |
 
 ## Matrix channel (experimental)

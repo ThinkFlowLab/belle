@@ -18,7 +18,6 @@ from belle_agent.attachments import (
     FILE_REASON_TOO_LARGE,
     MAX_FILE_BYTES,
     AttachmentUnreadable,
-    load_attachments,
     unreadable_file_notice,
 )
 from belle_agent.platforms.slack.delivery import slack_error_code, slack_failure_reason
@@ -361,7 +360,6 @@ def describe_event_attachments(text: str, attachments: list[dict[str, Any]]) -> 
     return f"{text}\n\n{block}" if text else block
 
 
-
 def private_url(file_info: Mapping[str, Any]) -> str:
     """Prefer the authenticated download URL."""
     return _first_nonempty_field(file_info, ("url_private_download", "url_private"))
@@ -489,28 +487,6 @@ def route_guarded(
             raise SlackAttachmentError(f"{refusal.code} -- {refusal.detail}", FILE_REASON_UNSAFE_ROUTE) from None
 
     return guarded
-
-
-async def download_attachments(
-    files: list[dict[str, Any]],
-    download: Callable[[Mapping[str, Any]], Awaitable[dict[str, Any]]],
-    *,
-    budget_seconds: float,
-    logger: logging.Logger,
-) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
-    """Fetch files within one deadline. Return records and per-file failures.
-
-    ``download`` fetches one file to wherever its caller keeps files, and returns its record.
-    """
-    return await load_attachments(
-        files,
-        route_guarded(download),
-        name=slack_file_name,
-        budget_seconds=budget_seconds,
-        logger=logger,
-        label=ATTACHMENT_LABEL,
-        failed_reason=FILE_REASON_DOWNLOAD_FAILED,
-    )
 
 
 def uploaded_file_id(response: Any) -> str:

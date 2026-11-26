@@ -211,7 +211,7 @@ def test_a_token_in_the_wrong_variable_is_refused_without_being_shown(slack, tmp
 
 
 def test_a_setting_of_the_jiuwenswarm_channel_that_does_nothing_here_is_named_at_start(slack, tmp_path, caplog):
-    text = "platforms: {slack: {enforce_audience: true, enable_memory: true, optional_reply_mode: sentinel, reply_in_thread: none}}\n"
+    text = "platforms: {slack: {enforce_audience: true, enable_memory: true, sdk_log_level: INFO, reply_in_thread: none}}\n"
 
     with caplog.at_level(logging.WARNING, logger="belle_agent.platforms.slack.connector"):
         create_platform(_config(tmp_path, text), "slack")
@@ -219,8 +219,35 @@ def test_a_setting_of_the_jiuwenswarm_channel_that_does_nothing_here_is_named_at
     warned = [record.getMessage() for record in caplog.records]
     assert [line.split(" is set")[0] for line in warned] == [
         "Belle config platforms.slack.enable_memory",
-        "Belle config platforms.slack.optional_reply_mode",
+        "Belle config platforms.slack.sdk_log_level",
     ]
+
+
+@pytest.mark.parametrize(
+    ("setting", "refusal"),
+    [
+        ("group_chat_mode: all", "Set delivery.mode in a scope instead: a list of triggers from mention, reply, all, url"
+         " and has_file. For group_chat_mode: all, write: scopes: [{match: {channel: slack}, delivery: {mode: [all]}}]"),
+        ("group_chat_mode: off", "For group_chat_mode: off, write: scopes: [{match: {channel: slack}, delivery: {mode: []}}]"),
+        ("optional_reply_mode: post_tool", "For optional_reply_mode: post_tool, write: scopes: [{match: {channel: slack},"
+         " delivery: {reply: optional}}]"),
+        ("optional_reply_mode: sentinel", "For optional_reply_mode: sentinel, write: scopes: [{match: {channel: slack},"
+         " delivery: {reply: optional, silence: sentinel}}]"),
+        ("optional_reply_mode: sentinel_unstored", "delivery: {reply: optional, silence: sentinel_unstored}}]"),
+        ("session: thread", "Set delivery.session in a scope instead: thread or channel. For session: thread, write:"
+         " scopes: [{match: {channel: slack}, delivery: {session: thread}}]"),
+        ("session: wide", "'wide' is none of thread, channel"),
+    ],
+)
+def test_a_connector_wide_setting_that_a_scope_holds_is_refused_with_the_scope_key(slack, tmp_path, setting, refusal):
+    text = f"platforms: {{slack: {{enforce_audience: true, {setting}}}}}\n"
+
+    with pytest.raises(BelleConfigError) as raised:
+        create_platform(_config(tmp_path, text), "slack")
+
+    key = setting.split(":")[0]
+    assert str(raised.value).startswith(f"Belle config platforms.slack.{key} is not a setting. Set delivery.")
+    assert refusal in str(raised.value)
 
 
 def test_the_capabilities_are_slacks(slack, tmp_path, caplog):

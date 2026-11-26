@@ -1,199 +1,168 @@
-"""Build JiuwenSwarm Slack workspaces from channel settings."""
+"""Serve Slack conversations through JiuwenSwarm's AgentServer.
+
+The channel runs Belle's conversation host over Belle's Slack connector, as
+the Mattermost and Matrix channels do. JiuwenSwarm's ``channels.slack`` keeps
+its connection keys, and they join Belle's ``platforms.slack`` first. What
+only JiuwenSwarm acts on stays here: the fallback channel of a push, the
+group avatar, and the level of the Slack SDK's logs.
+"""
 
 import logging
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Mapping
 from typing import Any
 
-from belle_agent.attachments import MAX_FILE_BYTES
-from belle_agent.integrations.jiuwenswarm.config import (
-    describe_post_tool_reachability,
-    load_belle_config,
-    load_brain_ingest_channels,
-    load_slack_scopes,
+from belle_agent.config import BelleConfigError
+from belle_agent.host import host_from_config
+from belle_agent.integrations.jiuwenswarm.channel_turns import JiuwenSwarmTurns
+from belle_agent.integrations.jiuwenswarm.config import configured_models, load_belle_config
+from belle_agent.integrations.jiuwenswarm.conversation_channel import (
+    ConversationChannel,
+    agent_server_ingest,
+    channel_config,
 )
-from belle_agent.integrations.jiuwenswarm.slack_channel import (
-    SlackChannel,
-    describe_slack_delivery_reachability,
-)
-from belle_agent.integrations.jiuwenswarm.slack_routing import validate_belle_slack_startup
+from belle_agent.integrations.jiuwenswarm.logs import share_jiuwenswarm_handlers
+from belle_agent.integrations.jiuwenswarm.scopes import register_host_channels
+from belle_agent.integrations.jiuwenswarm.second_brain_gateway import AgentServerIngest
+from belle_agent.integrations.jiuwenswarm.slack_im_adapter import SlackIMPlatformAdapter, apply_avatar_context
+from belle_agent.integrations.jiuwenswarm.slack_push import SlackPushes
 from belle_agent.integrations.jiuwenswarm.slack_tool_config import slack_tool_config
-from belle_agent.platforms.slack.channel_config import DEFAULT_THINKING_STATUS, SlackChannelConfig
-from belle_agent.platforms.slack.config import (
-    SLACK_WORKSPACES_KEY,
-    normalize_slack_conf,
-    resolve_acknowledge_mode,
-    resolve_app_messages,
-    resolve_app_messages_from,
-    resolve_blockkit_tables_mode,
-    resolve_command_name,
-    resolve_decision_forward,
-    resolve_max_question_messages,
-    resolve_optional_reply_mode,
-    resolve_reaction_emoji,
-    resolve_render_tables,
-    resolve_reply_in_thread,
-    resolve_sdk_log_level,
-    resolve_seconds,
-    resolve_session_surface,
-    resolve_streaming_enabled,
-)
-from belle_agent.platforms.slack.scoped_config import (
-    apply_scopes_to_slack_overrides,
-    describe_configured_channels,
-    resolve_group_chat_mode,
-)
+from belle_agent.paths import resolve_paths
+from belle_agent.platforms.slack.config import SLACK_WORKSPACES_KEY, resolve_sdk_log_level
+from belle_agent.scopes.schema import SESSION_THREAD
 
 logger = logging.getLogger(__name__)
 
-
-def configure_slack_workspaces(
-    config: dict[str, Any],
-    *,
-    is_enabled: Callable[[dict[str, Any]], tuple[bool, str]],
-) -> tuple[SlackChannelConfig | None, list[tuple[int, SlackChannelConfig]]]:
-    """Return shared settings and enabled workspace settings."""
-    all_workspaces = list(config.get(SLACK_WORKSPACES_KEY) or [])
-    workspaces = []
-    if config.get("enabled") is not None and not config["enabled"]:
-        logger.info("[App] channels.slack.enabled = false, SlackChannel disabled")
-    else:
-        for index, workspace in enumerate(all_workspaces):
-            enabled, reason = is_enabled(workspace)
-            if enabled:
-                workspaces.append((index, workspace))
-            else:
-                log = logger.warning if workspace.get("enabled") is True else logger.info
-                log("[App] Belle platforms.slack.workspaces[%d]: %s; skipping", index, reason)
-
-    validate_belle_slack_startup(workspaces)
-    if not workspaces:
-        return None, []
-
-    scopes = load_slack_scopes()
-    brain_all, brain_public, brain_channels = load_brain_ingest_channels()
-    platform_override, conversation_overrides = apply_scopes_to_slack_overrides(
-        config, scopes=scopes
-    )
-
-    shared = SlackChannelConfig(
-        enabled=True,
-        file_download_max_bytes=config.get("file_download_max_bytes", MAX_FILE_BYTES),
-        bot_token="",
-        app_token="",
-        command_name=resolve_command_name(config),
-        allow_from=config.get("allow_from") or [],
-        allowed_channel_ids=config.get("allowed_channel_ids") or [],
-        app_messages=resolve_app_messages(config),
-        app_messages_from=resolve_app_messages_from(config),
-        conversation_overrides=conversation_overrides,
-        platform_override=platform_override,
-        scopes=scopes,
-        default_channel_id="",
-        reply_in_thread=resolve_reply_in_thread(config),
-        session=str(config.get("session") or "thread"),
-        optional_reply_mode=resolve_optional_reply_mode(config),
-        group_chat_mode=resolve_group_chat_mode(config.get("group_chat_mode")) or "mention",
-        acknowledge_mode=resolve_acknowledge_mode(config),
-        acknowledgement_text=str(config.get("acknowledgement_text") or "Received. Analyzing…").strip(),
-        thinking_status=str(config.get("thinking_status", DEFAULT_THINKING_STATUS) or "").strip(),
-        queued_status=str(config.get("queued_status") or "has queued a message").strip(),
-        steered_status=str(config.get("steered_status") or "has steered a message into the running turn").strip(),
-        session_surface=resolve_session_surface(config),
-        acknowledgement_emoji=resolve_reaction_emoji(config.get("acknowledgement_emoji"), "eyes"),
-        rejected_emoji=resolve_reaction_emoji(config.get("rejected_emoji"), "no_entry_sign"),
-        queued_emoji=resolve_reaction_emoji(config.get("queued_emoji"), "hourglass_flowing_sand"),
-        completed_emoji=resolve_reaction_emoji(config.get("completed_emoji"), ""),
-        failed_emoji=resolve_reaction_emoji(config.get("failed_emoji"), "x"),
-        stopped_emoji=resolve_reaction_emoji(config.get("stopped_emoji"), "black_square_for_stop"),
-        decision_questions_file=config.get("decision_questions_file", ""),
-        decision_forward=resolve_decision_forward(config),
-        brain_ingest_channels=brain_channels,
-        brain_ingest_all_channels=brain_all,
-        brain_ingest_public_channels=brain_public,
-        brain_react_pending=resolve_reaction_emoji(config.get("brain_react_pending"), "open_book"),
-        brain_react_success=resolve_reaction_emoji(config.get("brain_react_success"), "brain"),
-        brain_react_declined=resolve_reaction_emoji(config.get("brain_react_declined"), "x"),
-        brain_react_failure=resolve_reaction_emoji(config.get("brain_react_failure"), "warning"),
-        sdk_log_level=resolve_sdk_log_level(config),
-        enable_streaming=resolve_streaming_enabled(config.get("enable_streaming")),
-        blockkit_tables=resolve_blockkit_tables_mode(config),
-        render_tables=resolve_render_tables(config),
-        group_digital_avatar=bool(config.get("group_digital_avatar", False)),
-        my_user_id=str(config.get("my_user_id") or "").strip(),
-        principal_name=str(config.get("principal_name") or "").strip(),
-        bot_name=str(config.get("bot_name") or "").strip(),
-        enable_memory=bool(config.get("enable_memory", False)),
-        activity_card=bool(config.get("activity_card", True)),
-        activity_card_delay_seconds=resolve_seconds(config, "activity_card_delay_seconds", 5.0),
-        activity_card_min_edit_seconds=resolve_seconds(config, "activity_card_min_edit_seconds", 10.0),
-        home_tab_welcome=bool(config.get("home_tab_welcome", False)),
-        max_question_messages=resolve_max_question_messages(config),
-    )
-    describe_configured_channels(shared)
-    describe_post_tool_reachability(shared)
-
-    resolved = []
-    for index, workspace in workspaces:
-        settings = replace(
-            shared,
-            app_id="" if len(all_workspaces) == 1 else f"workspace-{index + 1}",
-            bot_token=str(workspace.get("bot_token") or "").strip(),
-            app_token=str(workspace.get("app_token") or "").strip(),
-            default_channel_id=str(workspace.get("default_channel_id") or "").strip(),
-        )
-        resolved.append((index, settings))
-    return shared, resolved
+NAME = "slack"
+#: The settings of JiuwenSwarm's group avatar pipeline. The shared host does not read them.
+AVATAR_KEYS = ("group_digital_avatar", "my_user_id", "principal_name", "enable_memory")
+#: The Slack SDK's loggers, which JiuwenSwarm's handlers show from ``sdk_log_level``.
+SDK_LOGGER_NAMES = ("slack_bolt", "slack_sdk")
+#: Where a push with no channel of its own goes. A workspace entry may name its own.
+DEFAULT_CHANNEL_KEY = "default_channel_id"
 
 
-async def build_slack_workspaces(
-    config: dict[str, Any],
-    *,
-    is_enabled: Callable[[dict[str, Any]], tuple[bool, str]],
-    cron_store: Any,
-    heartbeat_target: str,
-) -> tuple[SlackChannelConfig | None, list[tuple[int, SlackChannelConfig]]]:
-    shared, workspaces = configure_slack_workspaces(config, is_enabled=is_enabled)
-    for _, settings in workspaces:
-        await describe_slack_delivery_reachability(
-            settings, cron_store=cron_store, heartbeat_target=heartbeat_target
-        )
-    return shared, workspaces
+class SlackChannel(ConversationChannel):
+    """Serve Belle's Slack host through the Gateway."""
 
+    name = NAME
 
-def create_slack_channels(host_config: dict[str, Any], router: Any) -> list[Any]:
-    """Build Belle's Slack channel instances for the JiuwenSwarm extension."""
-    from belle_agent.integrations.jiuwenswarm.slack_im_adapter import SlackIMPlatformAdapter
-
-    config = normalize_slack_conf(
-        slack_tool_config({"channels": {"slack": host_config}}, load_belle_config())
-    )
-
-    def is_enabled(block: dict[str, Any]) -> tuple[bool, str]:
-        enabled = block.get("enabled")
-        if enabled is False:
-            return False, "enabled = false"
-        if not all(str(block.get(key) or "").strip() for key in ("bot_token", "app_token")):
-            return False, "missing bot_token or app_token"
-        return True, ""
-
-    shared, workspaces = configure_slack_workspaces(config, is_enabled=is_enabled)
-    if shared is None:
-        return []
-    if shared.group_digital_avatar and len(workspaces) > 1:
-        raise ValueError("Belle platforms.slack.group_digital_avatar supports one workspace")
-    adapter = None
-    if shared.group_digital_avatar:
-        if shared.my_user_id:
-            adapter = SlackIMPlatformAdapter(
-                my_user_id=shared.my_user_id,
-                principal_name=shared.principal_name,
-                bot_name=shared.bot_name,
+    def __init__(
+        self,
+        config: Mapping[str, Any],
+        router: Any,
+        *,
+        ingests: AgentServerIngest | None = None,
+        avatar: Mapping[str, Any] | None = None,
+        default_channels: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(router)
+        self.ingests = ingests
+        #: JiuwenSwarm's IM pipeline reads the avatar's adapter here.
+        self.im_platform_adapter: SlackIMPlatformAdapter | None = None
+        self._avatar = dict(avatar or {})
+        if self._avatar:
+            self.im_platform_adapter = SlackIMPlatformAdapter(
+                my_user_id=self._avatar["my_user_id"], principal_name=self._avatar["principal_name"],
+                bot_name=self._avatar["bot_name"],
             )
-        else:
-            logger.warning("Belle platforms.slack.group_digital_avatar needs my_user_id")
-    channels = [
-        SlackChannel(settings, router, im_platform_adapter=adapter)
-        for _, settings in workspaces
-    ]
-    return channels
+        self.turns = JiuwenSwarmTurns(
+            self._route, channel=NAME, chat_key="slack_channel_id", user_key="slack_user_id",
+            models=configured_models, prepare=self._prepare if self._avatar else None,
+            # The Slack card shows each subagent from the roster.
+            subagent_tools=False,
+        )
+        self.host = host_from_config(config, self.turns, state_dir=resolve_paths().state_dir, ingests=ingests)
+        self._default_channels = dict(default_channels or {})
+        self._pushes = SlackPushes(lambda: self.host.platform, default_channel_id=self._default_channel)
+
+    def _default_channel(self, workspace: str) -> str:
+        """The fallback channel of a push of ``workspace``: the entry's of the workspace it goes to, else the
+        connector-wide one."""
+        chosen = getattr(self.host.platform, "push_workspace", None)
+        label = chosen(workspace) if callable(chosen) else ""
+        return self._default_channels.get(label) or self._default_channels.get("", "")
+
+    async def _prepare(self, message: Any) -> None:
+        await apply_avatar_context(
+            self.im_platform_adapter, message, principal_user_id=self._avatar["my_user_id"],
+            enable_memory=self._avatar["enable_memory"], bot_user_id=getattr(self.host.platform, "bot_user_id", ""),
+        )
+
+    async def push(self, msg: Any, routing_target: Any) -> bool:
+        return await self._pushes.push(msg, routing_target)
+
+
+def _avatar_settings(section: dict[str, Any]) -> dict[str, Any]:
+    """Take the avatar's settings out of the Slack section. Return them where the avatar is on."""
+    settings = {key: section.pop(key, None) for key in AVATAR_KEYS}
+    if not settings["group_digital_avatar"]:
+        return {}
+    if section.get(SLACK_WORKSPACES_KEY) and len([
+        entry for entry in section[SLACK_WORKSPACES_KEY] if isinstance(entry, Mapping) and entry.get("enabled") is not False
+    ]) > 1:
+        raise ValueError("Belle platforms.slack.group_digital_avatar supports one workspace")
+    principal = str(settings["my_user_id"] or "").strip()
+    if not principal:
+        raise BelleConfigError(
+            "Belle config platforms.slack.group_digital_avatar is true, and platforms.slack.my_user_id is empty. Set"
+            " my_user_id to the Slack user id (U...) of the person the avatar represents, or set"
+            " group_digital_avatar to false"
+        )
+    return {
+        "my_user_id": principal, "principal_name": str(settings["principal_name"] or "").strip(),
+        "bot_name": str(section.get("bot_name") or "").strip(), "enable_memory": bool(settings["enable_memory"]),
+    }
+
+
+def _default_channels(section: dict[str, Any]) -> dict[str, str]:
+    """Take the push fallback channels out of the Slack section, by workspace entry label. ``""`` is connector-wide."""
+    defaults = {"": str(section.pop(DEFAULT_CHANNEL_KEY, "") or "").strip()}
+    entries = section.get(SLACK_WORKSPACES_KEY)
+    if isinstance(entries, list):
+        section[SLACK_WORKSPACES_KEY] = [dict(entry) if isinstance(entry, Mapping) else entry for entry in entries]
+        for index, entry in enumerate(section[SLACK_WORKSPACES_KEY]):
+            if isinstance(entry, dict) and (own := str(entry.pop(DEFAULT_CHANNEL_KEY, "") or "").strip()):
+                defaults[f"platforms.{NAME}.{SLACK_WORKSPACES_KEY}[{index}]"] = own
+    return defaults
+
+
+def _host_session(section: dict[str, Any]) -> None:
+    """Take JiuwenSwarm's ``channels.slack.session`` out of the section. Only ``thread``, the host's default, fits.
+
+    JiuwenSwarm's config template sets ``thread``. A conversation's session is a scope's ``delivery.session``.
+    """
+    value = section.pop("session", None)
+    if value is None or str(value).strip().lower() == SESSION_THREAD:
+        return
+    raise BelleConfigError(
+        f"JiuwenSwarm channels.slack.session is {value!r}, and Belle reads only {SESSION_THREAD!r} there. Set it to"
+        f" {SESSION_THREAD}, and set delivery.session in a scope instead: thread or channel. For example:"
+        " scopes: [{match: {channel: slack}, delivery: {session: channel}}]"
+    )
+
+
+def share_sdk_logs(section: dict[str, Any]) -> None:
+    """Show the Slack SDK's records in JiuwenSwarm's logs, from ``sdk_log_level``, which the host does not read."""
+    level = logging.getLevelName(resolve_sdk_log_level(section))
+    section.pop("sdk_log_level", None)
+    for name in SDK_LOGGER_NAMES:
+        share_jiuwenswarm_handlers(name).setLevel(level)
+
+
+def create_slack_channels(host_config: dict[str, Any], router: Any) -> list[SlackChannel]:
+    """Create the Gateway's Slack channel from JiuwenSwarm's ``channels.slack`` and Belle's ``platforms.slack``."""
+    belle = load_belle_config()
+    section = slack_tool_config({"channels": {"slack": host_config}}, belle)
+    if section.get("enabled") is False:
+        logger.info("channels.slack.enabled is false: the Slack channel is off")
+        return []
+    # The scopes may name JiuwenSwarm's own channels, such as web.
+    register_host_channels()
+    _host_session(section)
+    share_sdk_logs(section)
+    avatar = _avatar_settings(section)
+    defaults = _default_channels(section)
+    config = channel_config({**belle, "platforms": {**(belle.get("platforms") or {}), NAME: section}}, NAME)
+    return [SlackChannel(
+        config, router, ingests=agent_server_ingest(belle, NAME), avatar=avatar, default_channels=defaults,
+    )]

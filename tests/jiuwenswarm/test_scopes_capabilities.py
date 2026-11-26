@@ -23,7 +23,6 @@ from belle_agent.scopes import (
     scoped_chats,
 )
 from belle_agent.scopes import capabilities as caps
-from belle_agent.integrations.jiuwenswarm import config as belle_config
 from belle_agent.integrations.jiuwenswarm.scopes import register_host_channels
 
 
@@ -77,17 +76,6 @@ def test_a_scope_naming_a_channel_that_has_not_declared_is_refused(refusal, sect
 
     assert "scopes[0].match.channel=carrier-pigeon is not a platform or a connector" in error
     assert "__cron__" in error and "web" in error
-
-
-def test_slack_scopes_know_the_host_channels(monkeypatch):
-    # The gateway compiles scopes without the permission module that also registers them.
-    caps.restore_registry({})
-    belle = {"scopes": [{"match": {"channel": "web"}, "permissions": {"tools": {"bash": "deny"}}}]}
-    monkeypatch.setattr("jiuwenswarm.extensions.sdk.host_config.get_config", lambda: {"channels": {}})
-    monkeypatch.setattr(belle_config, "load_belle_config", lambda: belle)
-    monkeypatch.setattr(belle_config, "slack_tool_config", lambda data, loaded: {})
-
-    assert [scope.match.channel for scope in belle_config.load_slack_scopes()] == ["web"]
 
 
 # 2 -- an axis the channel cannot populate

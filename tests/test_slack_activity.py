@@ -6,15 +6,8 @@ from belle_agent.platforms.slack.activity import (
     _SlackActivityRecord,
     _SlackActivityRun,
     compression_event,
-    posting_refusal_code,
     todo_snapshot,
 )
-
-
-def test_posting_refusal_reads_error_without_classifying_the_call() -> None:
-    assert posting_refusal_code({"tool_result": {"raw_output": '{"error": "not_in_channel"}'}}) == "not_in_channel"
-    assert posting_refusal_code({"result": {"error": "channel_not_found"}}) == "channel_not_found"
-    assert posting_refusal_code({"result": "invalid"}) == ""
 
 
 class Renderer(ActivityCardRenderer):
@@ -53,11 +46,9 @@ def test_settled_record_reports_unreturned_run_and_removes_stop() -> None:
     )
 
 
-def test_state_joins_resumed_requests_and_tracks_platform_progress() -> None:
+def test_state_keys_records_by_request_and_tracks_platform_progress() -> None:
     state = ActivityCardState()
-    state.remember_alias("resume-1", "request")
-    state.remember_alias("resume-2", "resume-1")
-    key = state.key("resume-2", "channel")
+    key = state.key("request", "channel")
     assert key == ("request", "channel")
     record = state.record(key, thread_ts="thread", session_id="session")
     record.note_tool_call("call", "bash")
@@ -74,7 +65,7 @@ def test_state_joins_resumed_requests_and_tracks_platform_progress() -> None:
     }
     assert compression_event({"event_type": "context.compression_state"})
     state.clear()
-    assert not state.records and not state.request_aliases
+    assert not state.records
 
 
 def test_active_cards_are_not_evicted_when_many_turns_run() -> None:

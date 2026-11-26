@@ -4,7 +4,6 @@ import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 from belle_agent import message_decisions
@@ -52,7 +51,6 @@ from belle_agent.platforms.base import InboundMessage
 from belle_agent.platforms.decision_facts import inbound_decision_facts
 from belle_agent.platforms.slack.file_transfer import event_entries
 from belle_agent.platforms.slack.identity import event_team_id
-from belle_agent.typed_decision import Question
 
 logger = logging.getLogger(__name__)
 
@@ -111,26 +109,6 @@ class ShadowDecisionGate(message_decisions.ShadowDecisionGate):
 class SlackDecisionObserver:
     """Observe Slack messages through a connector-provided decision gate."""
 
-    def _init_decisions(self) -> None:
-        # False records that no decision model is configured.
-        self._decision_gate: ShadowDecisionGate | None | bool = None
-
-    async def _close_decisions(self) -> None:
-        gate = self._decision_gate
-        self._decision_gate = None
-        if isinstance(gate, ShadowDecisionGate):
-            try:
-                await gate.close()
-            except Exception:
-                logger.debug("[SlackChannel] shadow decisions unstopped", exc_info=True)
-
-    def _load_decision_questions(self) -> dict[str, Question]:
-        path = self.config.decision_questions_file
-        if path:
-            if not isinstance(path, str):
-                raise QuestionConfigurationError("question file path must be a string")
-            path = Path(path).expanduser()
-        return load_questions(path)
 
     @staticmethod
     def _decision_timestamp(value: str) -> Decimal | None:
@@ -178,15 +156,6 @@ class SlackDecisionObserver:
             ))
         return window
 
-    def _observe_decision_in_shadow(
-        self, event: Mapping[str, Any], body: Mapping[str, Any], **kwargs: Any
-    ) -> None:
-        """Observe a message only if forward advice is off."""
-        if self.config.decision_forward:
-            return
-        self._observe_queued_decision(
-            event, body, failure_note="shadow decision skipped", **kwargs
-        )
 
     def _decision_input(
         self,
@@ -228,33 +197,6 @@ class SlackDecisionObserver:
                 "trigger": trigger,
             },
         )
-
-    async def _decision_advice_for_turn(
-        self, event: Mapping[str, Any], body: Mapping[str, Any], **kwargs: Any
-    ) -> str:
-        """Return advice for this event only; failure leaves the turn unchanged."""
-        if not self.config.decision_forward:
-            return ""
-        try:
-            gate = self._shadow_decision_gate()
-            if gate is None:
-                return ""
-            return await gate.advise(**self._decision_input(event, body, **kwargs))
-        except Exception:
-            logger.debug("[SlackChannel] decision advice unavailable", exc_info=True)
-            return ""
-
-    def _observe_queued_decision(
-        self, event: Mapping[str, Any], body: Mapping[str, Any],
-        *, failure_note: str = "queued shadow decision skipped", **kwargs: Any,
-    ) -> None:
-        """Keep a queued arrival in shadow without storing stale advice."""
-        try:
-            gate = self._shadow_decision_gate()
-            if gate is not None:
-                gate.observe(**self._decision_input(event, body, **kwargs))
-        except Exception:
-            logger.debug("[SlackChannel] %s", failure_note, exc_info=True)
 
 
 __all__ = [

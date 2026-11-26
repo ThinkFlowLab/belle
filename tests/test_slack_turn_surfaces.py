@@ -1169,3 +1169,13 @@ async def test_the_silence_warning_counts_the_scopes_of_a_chat_type(build_world,
         await build_world(CHAT_TYPE_RULES)
     assert any("delivery.reply is optional" in record.getMessage() and GROUP_PLACE in record.getMessage()
                for record in caplog.records)
+
+
+async def test_the_trigger_warnings_count_the_scopes_of_a_chat_type(build_world, caplog):
+    with caplog.at_level(logging.INFO, logger="belle_agent.host"):
+        await build_world(CHAT_TYPE_RULES)
+    said = [record.getMessage() for record in caplog.records]
+    assert any(f"{GROUP_PLACE} settles on [url], with neither mention nor all" in line for line in said)
+    # A conversation of another type keeps the default.
+    assert any("triggers:" in line and "others mode=[mention]" in line and "others (group) mode=[url]" in line
+               for line in said)

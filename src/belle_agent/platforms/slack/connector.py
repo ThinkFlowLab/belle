@@ -74,6 +74,7 @@ from belle_agent.platforms.slack.config import (
     normalize_app_messages,
     normalize_reply_in_thread,
     opens_a_thread,
+    refuse_scope_settings,
     resolve_acknowledge_mode,
     resolve_app_messages,
     resolve_app_messages_from,
@@ -179,13 +180,10 @@ MAX_SHOWN_QUESTIONS = 32
 # Search needs the token Slack attaches to the event that started the turn. Kept for the newest messages only.
 MAX_ACTION_TOKENS = 256
 
-#: Settings of the JiuwenSwarm Slack channel that this connector does not act on. Each is named at start
-#: where it is written, so a configuration copied from that channel does not look as if it took effect.
+#: Settings that only the JiuwenSwarm Slack channel acts on. Each is named at start where it is written to this
+#: connector on Belle's launcher, so that it does not look as if it took effect.
 UNREAD_SETTINGS: frozenset[str] = frozenset(
     {
-        "optional_reply_mode",
-        "group_chat_mode",
-        "session",
         "default_channel_id",
         "group_digital_avatar",
         "my_user_id",
@@ -1008,6 +1006,7 @@ def create_platform(config: Mapping[str, Any]) -> Any:
         raise BelleConfigError(f"Belle config platforms.{NAME} must be a mapping")
     if not resolve_command_name(section):
         raise BelleConfigError(f"Belle config platforms.{NAME}.command_name is not a name Slack accepts for a slash command")
+    refuse_scope_settings(section)
     for key in sorted(UNREAD_SETTINGS & set(section)):
         logger.warning("Belle config platforms.%s.%s is set, and this connector does not act on it. That setting does nothing", NAME, key)
     if section.get(KEY_WORKSPACES):

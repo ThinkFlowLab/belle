@@ -26,7 +26,6 @@ from belle_agent.platforms.slack.inputs import (
     plain_text,
 )
 from belle_agent.platforms.slack.text import MAX_SLACK_TEXT_LENGTH
-from belle_agent.scopes import SESSION_CHANNEL
 
 
 @dataclass(frozen=True)
@@ -795,85 +794,6 @@ class SlackCommandInteractions:
         await answer(result)
         return "stopped:turn"
 
-    def _status_facts(
-        self, invocation: Invocation, **agent: Any
-    ) -> slack_commands.StatusFacts:
-        """The connector's half of ``status`` for this invocation."""
-        self._prune_pending_events()
-        channel_id = invocation.channel_id
-        user_id = invocation.user_id
-        chat_type = self._conversation_chat_type(channel_id)
-        is_dm = chat_type_from_chat_id(channel_id) == CHAT_TYPE_IM
-        if is_dm:
-            chat_type = CHAT_TYPE_IM
-        scope = "" if is_dm else self._session_scope(channel_id, user_id, chat_type)
-
-        # Include this conversation's thread, channel, and side sessions.
-        mine = [
-            session
-            for session in {
-                *self._admission.turn_initiators, *self._admission.queued_messages,
-                *self._admission.pending_events, *self._admission.admitting_events,
-            }
-            if session_matches(session, invocation)
-        ]
-        running_entries = {
-            session: entry for session in mine
-            if (entry := self._admission.turn_initiators.get(session)) is not None
-        }
-        running = len(running_entries)
-        event_running = any(
-            self._admission.event_turn_sessions.get(session)
-            == entry.request_id for session, entry in running_entries.items()
-        )
-        queued = sum(len(self._admission.queued_messages.get(session) or ()) for session in mine)
-        pending_events = len({
-            id(entry)
-            for session in mine
-            for entry in (
-                *self._admission.pending_events.get(session, ()),
-                *self._admission.admitting_events.get(session, {}).values(),
-            )
-        })
-        running_message_link = ""
-        if running == 1:
-            entry = next(iter(running_entries.values()))
-            if entry.channel_id == channel_id and entry.message_ts:
-                running_message_link = self._thread_permalink(
-                    channel_id, entry.message_ts
-                )
-
-        ask_context, ask_link = "", ""
-        if not is_dm:
-            source, thread_ts = self._channel_source_session(invocation)
-            ask_context = (
-                slack_commands.CONTEXT_NONE
-                if not source
-                else slack_commands.CONTEXT_THREAD
-                if thread_ts
-                else slack_commands.CONTEXT_CHANNEL
-            )
-            ask_link = self._thread_permalink(channel_id, thread_ts)
-
-        return slack_commands.StatusFacts(
-            **agent,
-            model_override=self._channel_model_name(channel_id, user_id, chat_type),
-            chat_type=chat_type,
-            mid_turn=self._mid_turn_mode(
-                channel_id,
-                user_id,
-                chat_type=chat_type,
-                session_is_channel_wide=scope == SESSION_CHANNEL,
-            ),
-            running=running,
-            event_running=event_running,
-            running_message_link=running_message_link,
-            queued=queued,
-            pending_events=pending_events,
-            lost_events=self._lost_events.get(channel_id, 0),
-            ask_context=ask_context,
-            ask_link=ask_link,
-        )
 
     async def _answer_queue_list(
         self, invocation: Invocation, answer: Callable[[str], Any]

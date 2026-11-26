@@ -21,6 +21,7 @@ from belle_agent.platforms.slack.cron import cron_payload
 from belle_agent.platforms.slack.delivery import SlackDeliveryError
 from belle_agent.platforms.slack.file_transfer import outgoing_files
 from belle_agent.platforms.slack.history_policy import METADATA_TEAM_KEY
+from belle_agent.platforms.slack.identity import slack_team_id_from_session
 from belle_agent.platforms.slack.push import Push
 from belle_agent.silence import is_no_reply_sentinel, may_become_no_reply
 
@@ -41,7 +42,7 @@ def parse_slack_session(session_id: Any) -> tuple[str, str, str]:
     channel_id, thread = parse_slack_cron_session(session_id)
     if not channel_id:
         return "", "", ""
-    team = str(session_id).strip().split("_", 2)[1].strip()
+    team = slack_team_id_from_session(session_id)
     return ("" if team == _NO_WORKSPACE else team), channel_id, thread
 
 
@@ -154,3 +155,21 @@ class SlackPushes:
                 await self._platform().push_text(push, held, stepped=paragraph, workspace=workspace)
                 held, paragraph = None, False
         self._unsure[request_id] = (held, paragraph)
+
+
+HEARTBEAT_SLACK_UNREACHABLE_MESSAGE = (
+    "heartbeat.target=slack, and no Slack channel receives a heartbeat: a heartbeat relay carries no conversation"
+    " or workspace of its own, and either no default_channel_id is set, or several Slack workspaces are served and a"
+    " heartbeat names none of them. With one workspace, set channels.slack.default_channel_id or its"
+    " platforms.slack.workspaces entry's default_channel_id, or point heartbeat.target at another channel."
+)
+
+
+def warn_if_heartbeat_relay_unreachable(*, heartbeat_target: Any, default_channel_id: Any) -> str:
+    """Warn if a Slack heartbeat has no destination. Return the warning."""
+    if str(heartbeat_target or "").strip().lower() != "slack":
+        return ""
+    if delivery_is_reachable(session_id=None, default_channel_id=default_channel_id):
+        return ""
+    logger.warning(HEARTBEAT_SLACK_UNREACHABLE_MESSAGE)
+    return HEARTBEAT_SLACK_UNREACHABLE_MESSAGE

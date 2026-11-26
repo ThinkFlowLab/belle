@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
-from belle_agent.integrations.jiuwenswarm.slack_routing import slack_session_id
 from belle_agent.platforms.slack.history import SlackWorkspaceClients
+from belle_agent.turn_policy import conversation_key
 from belle_agent.platforms.slack.history_policy import (
     METADATA_TEAM_KEY,
     SlackWorkspaceUnresolved,
@@ -157,12 +157,13 @@ def test_event_chat_type_needs_an_explicit_value() -> None:
     assert event_chat_type({"channel": "C1"}) == event_chat_type(None) == ""
 
 
-def test_slack_session_id_scopes_workspaces_and_conversations() -> None:
-    args = {"channel_id": "C1", "user_id": "U1", "root_thread_ts": "1710.1"}
-    assert slack_session_id(team_id="T1", is_dm=False, **args) == "slack_T1_C1_1710.1"
-    assert slack_session_id(team_id="T1", is_dm=False, channel_wide=True, **args) == "slack_T1_C1"
-    assert slack_session_id(team_id="T1", is_dm=True, **args) == "slack_T1_C1_U1"
-    assert slack_session_id(team_id=" ", is_dm=False, **args) == ""
+def test_a_host_conversation_key_is_the_session_id_the_jiuwenswarm_slack_channel_used() -> None:
+    # JiuwenSwarm keeps each conversation's history under this id, so a thread goes on with its history.
+    args = {"platform": "slack", "conversation": "C1", "sender": "U1", "thread": "1710.1"}
+    assert conversation_key(workspace="T1", direct=False, **args) == "slack_T1_C1_1710.1"
+    assert conversation_key(workspace="T1", direct=False, shared_session=True, **args) == "slack_T1_C1"
+    assert conversation_key(workspace="T1", direct=True, **args) == "slack_T1_C1_U1"
+    assert conversation_key(workspace=" ", direct=False, **args) == ""
 
 
 def test_click_identity_reads_both_slack_payload_shapes() -> None:

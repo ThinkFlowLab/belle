@@ -13,11 +13,9 @@ from belle_agent.platforms.base import (
     MARK_INGESTING,
     MARK_QUEUED,
     MARK_RECEIVED,
-    MARK_REFUSED,
-    MARK_STARTED,
 )
 from belle_agent.platforms.marks import react_marks
-from belle_agent.platforms.slack.admission import SlackMessageOrigin, SlackQueuedMessage, SlackTurnInitiator
+from belle_agent.platforms.slack.admission import SlackMessageOrigin, SlackQueuedMessage
 from belle_agent.platforms.slack.config import (
     ACK_MODE_BOTH,
     ACK_MODE_OFF,
@@ -117,43 +115,6 @@ class SlackThreadStatus:
                 ("steered_status", self.config.steered_status, _DEFAULT_STEERED_STATUS),
             )
             if str(value or "").strip() not in ("", default)
-        )
-
-    def _log_session_surface(self) -> None:
-        """Report custom status wording hidden by the session surface."""
-        surface = self._session_surface()
-        if surface in (SESSION_SURFACE_ASSISTANT, SESSION_SURFACE_OFF):
-            return
-        customised = self._customised_status_wording()
-        if not customised:
-            return
-        named = " and ".join(f"Belle platforms.slack.{key}" for key in customised)
-        verb = "is" if len(customised) == 1 else "are"
-        if surface == SESSION_SURFACE_AUTO:
-            logger.info(
-                "%s%s Belle platforms.slack.session_surface=auto resolved to "
-                "%s: %s %s set, and %s takes four fixed lifecycle words rather "
-                "than configured text. Write session_surface: agents to use the "
-                "newer API anyway",
-                self._log_tag,
-                self._identity.label(self.config.app_id),
-                SESSION_SURFACE_ASSISTANT,
-                named,
-                verb,
-                _AGENTS_SET_STATUS_METHOD,
-            )
-            return
-        logger.warning(
-            "%s%s Belle platforms.slack.session_surface=%s, so %s "
-            "%s not drawn: %s takes four fixed words and the queued and "
-            "steered states read the same in a thread. Write "
-            "session_surface: assistant to keep the wording",
-            self._log_tag,
-            self._identity.label(self.config.app_id),
-            surface,
-            named,
-            verb,
-            _AGENTS_SET_STATUS_METHOD,
         )
 
 
@@ -339,8 +300,6 @@ class SlackThreadStatus:
         except Exception as exc:  # noqa: BLE001
             logger.warning("Slack acknowledgement failed: %s", exc)
 
-    async def _reject_request(self, channel_id: str, message_ts: str) -> None:
-        await self._react_for_state(channel_id, message_ts, MARK_REFUSED)
 
     async def _mark_queued(self, entry: SlackQueuedMessage, *, react: bool = True) -> None:
         """Mark a queued message when acknowledgements are enabled."""
@@ -349,8 +308,6 @@ class SlackThreadStatus:
         if self._acknowledge_mode() != ACK_MODE_OFF:
             await self._set_queued_status(entry.origin)
 
-    async def _unmark_queued(self, entry: SlackQueuedMessage) -> None:
-        await self._react_for_state(entry.channel_id, entry.message_ts, MARK_STARTED)
 
     async def _unmark_dropped(
         self, entry: SlackQueuedMessage, *, queued_behind: bool, running: bool, react: bool = True
@@ -366,6 +323,3 @@ class SlackThreadStatus:
                 await self._set_thinking_status(entry.origin)
             else:
                 await self._clear_thinking_status(entry.origin)
-
-    async def _mark_turn_ended(self, entry: SlackTurnInitiator, state: str) -> None:
-        await self._react_for_state(entry.channel_id, entry.message_ts, state)

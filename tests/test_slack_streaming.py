@@ -5,7 +5,6 @@ import logging
 import pytest
 
 from belle_agent.platforms.slack.streaming import (
-    SlackStreamState,
     SlackSurfaceIO,
     _SlackStreamingSurface,
 )
@@ -43,13 +42,3 @@ async def test_native_surface_appends_only_complete_new_lines() -> None:
     assert surface.sent_text == "first\nsecond\n"
     assert [method for method, _ in calls] == ["chat_startStream", "chat_appendStream"]
     assert calls[1][1]["chunks"] == [{"type": "markdown_text", "text": "second\n"}]
-
-
-def test_stream_state_bounds_recipients_and_ignores_placeholder_team() -> None:
-    state = SlackStreamState()
-    state.remember_recipient("first", "U1", "T1", cap=1)
-    state.remember_recipient("second", "U2", "T2", cap=1)
-
-    assert state.recipients == {"second": ("U2", "T2")}
-    assert state.recipient("slack_default_C1_1.1", {}) == ("", "")
-    assert state.recipient("slack_T3_C1_U3", {}) == ("U3", "T3")

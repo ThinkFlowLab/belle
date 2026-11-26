@@ -716,6 +716,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         for hosted in self._hosted.values():
             hosted.shown = self._settle_shown(hosted.platform, self._capabilities)
         self._warn_where_silence_needs_the_posting_tool()
+        self._describe_triggers()
         if self._second_brain is not None:
             # One corpus serves every platform: a platform that names its public conversations gives ``public`` a meaning.
             public_known = any(hosted.platform.public_chat_types for hosted in self._hosted.values())
@@ -2879,6 +2880,32 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             for chat_type in (None, *chat_types):
                 places.append((chat, chat_type, f"{where}, of chat type {chat_type}," if chat_type else where))
         return places
+
+    def _describe_triggers(self) -> None:
+        """Log what starts a turn in each conversation a scope names, and warn where that is likely a slip.
+
+        Not refusals: a conversation that only watches for links, or that answers nothing, is a use that scopes serve.
+        """
+        for name in self._hosted:
+            entries = []
+            for chat, chat_type, where in self._scoped_places(name, (SECTION_DELIVERY,)):
+                mode = compose_section(
+                    self._scopes, channel=name, chat=chat or None, chat_type=chat_type, section=SECTION_DELIVERY,
+                    layer0={"mode": DEFAULT_TRIGGERS},
+                ).get("mode")
+                triggers = frozenset(str(item) for item in mode) if isinstance(mode, (list, tuple, set, frozenset)) else DEFAULT_TRIGGERS
+                label = f"{chat or 'others'}{f' ({chat_type})' if chat_type else ''}"
+                entries.append(f"{label} mode=[{','.join(sorted(triggers)) or 'none'}]")
+                if not triggers:
+                    logger.warning("%s: %s settles on no trigger, and answers no message there, not even a mention of"
+                                   " the bot. A direct message is still answered", name, where)
+                elif MODE_ALL in triggers and (redundant := sorted(triggers - {MODE_ALL, TRIGGER_MENTION})):
+                    logger.warning("%s: %s settles on all beside %s. all already takes every message, so those add"
+                                   " nothing", name, where, ", ".join(redundant))
+                elif not triggers & {TRIGGER_MENTION, MODE_ALL}:
+                    logger.warning("%s: %s settles on [%s], with neither mention nor all, and ignores mentions of the"
+                                   " bot. Add mention to delivery.mode to answer them", name, where, ", ".join(sorted(triggers)))
+            logger.info("%s triggers: %s", name, "; ".join(entries))
 
     def _warn_where_silence_needs_the_posting_tool(self) -> None:
         """Say what follows where a turn may stay silent and speaks only through the posting tool.

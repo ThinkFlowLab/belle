@@ -23,13 +23,6 @@ def slack_action_token(
     return ""
 
 
-def add_slack_action_token(
-    metadata: dict[str, Any], event: Mapping[str, Any], body: Mapping[str, Any]
-) -> None:
-    if token := slack_action_token(event, body):
-        metadata[SLACK_ACTION_TOKEN_KEY] = token
-
-
 def message_envelope_ids(
     event: Mapping[str, Any], body: Mapping[str, Any]
 ) -> tuple[str, str, str, str, str]:
@@ -153,8 +146,6 @@ class SlackWorkspaceIdentity:
                 return True
         return False
 
-    def claims_team(self, team_id: str) -> bool:
-        return bool(self.team_id) and team_id == self.team_id
 
     def label(self, app_id: str) -> str:
         """Name this connection in logs when an ID is available."""
@@ -163,9 +154,6 @@ class SlackWorkspaceIdentity:
             return f" [{block}, {self.team_id}]"
         return f" [{block or self.team_id}]" if (block or self.team_id) else ""
 
-    def mentions_bot_id(self, text: str) -> bool:
-        """Detect a bot-ID token, which Slack does not treat as a mention."""
-        return bool(self.bot_id) and f"<@{self.bot_id}>".casefold() in text.casefold()
 
     def leading_mention_pattern(self) -> re.Pattern[str] | None:
         if not self.bot_user_id:

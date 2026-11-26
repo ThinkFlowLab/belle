@@ -75,20 +75,20 @@ def test_every_extension_checks_the_config_before_it_registers() -> None:
         assert calls[:1] == ["check_belle_config"], path
 
 
-def test_default_slack_channel_uses_first_workspace_fallback(monkeypatch) -> None:
+def test_the_default_slack_channel_is_the_one_a_push_naming_no_workspace_reaches(monkeypatch) -> None:
     assert belle_config.slack_default_channel_id_from_config({}) == ""
-    blocks = [
-        {"bot_token": "b1", "app_token": "a1"},
-        {"bot_token": "b2", "app_token": "a2", "default_channel_id": " C-WORKSPACE "},
-    ]
+    blocks = [{"bot_token": "b1", "app_token": "a1", "default_channel_id": " C-WORKSPACE "}]
     monkeypatch.setattr(belle_config, "load_belle_config", lambda: {"platforms": {"slack": {"workspaces": blocks}}})
-    settings = {"channels": {"slack": {}}}
+    settings = {"channels": {"slack": {"default_channel_id": "C-GLOBAL"}}}
+    # One workspace: its entry's fallback first, then the connector-wide one.
     assert belle_config.slack_default_channel_id_from_config(settings) == "C-WORKSPACE"
-    settings["channels"]["slack"]["default_channel_id"] = "C-GLOBAL"
+    del blocks[0]["default_channel_id"]
     assert belle_config.slack_default_channel_id_from_config(settings) == "C-GLOBAL"
-    del settings["channels"]["slack"]["default_channel_id"]
-    blocks[:] = ["invalid"]
+    # Several: a push that names no workspace goes to none, whatever fallback is set.
+    blocks.append({"bot_token": "b2", "app_token": "a2", "default_channel_id": "C-TWO"})
     assert belle_config.slack_default_channel_id_from_config(settings) == ""
+    blocks[1]["enabled"] = False
+    assert belle_config.slack_default_channel_id_from_config(settings) == "C-GLOBAL"
 
 
 def test_default_slack_channel_reads_host_config(monkeypatch) -> None:

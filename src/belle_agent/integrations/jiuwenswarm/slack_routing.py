@@ -10,7 +10,6 @@ The gateway and runtime share these helpers without importing one another.
 """
 
 import logging
-from collections.abc import Mapping
 from typing import Any
 
 from belle_agent.integrations.jiuwenswarm.config import load_belle_config
@@ -21,8 +20,6 @@ from belle_agent.integrations.jiuwenswarm.slack_tool_context import (
     slack_post_request_metadata,
 )
 from belle_agent.platforms.slack.history_policy import audience_metadata
-from belle_agent.platforms.slack.identity import slack_team_id_from_session
-from belle_agent.turn_policy import conversation_key
 
 logger = logging.getLogger(__name__)
 
@@ -73,35 +70,6 @@ def slack_audience_metadata() -> dict[str, Any]:
     """Stamp Belle's current Slack audience policy on a new turn."""
     policy = belle_slack_policy()
     return audience_metadata(policy["enforce_audience"])
-
-
-def slack_message_team_id(msg: Any) -> str:
-    """Use the inbound team ID, falling back to the session ID."""
-    metadata = getattr(msg, "metadata", None)
-    if isinstance(metadata, Mapping):
-        team = str(metadata.get("slack_team_id") or "").strip()
-        if team:
-            return team
-    return slack_team_id_from_session(getattr(msg, "session_id", ""))
-
-
-def slack_session_id(
-    *, team_id: str, channel_id: str, user_id: str, root_thread_ts: str,
-    is_dm: bool, channel_wide: bool = False,
-) -> str:
-    """Build JiuwenSwarm's Slack session ID for a DM, thread, or channel: the host's conversation key."""
-    return conversation_key(
-        platform=SLACK_CHANNEL_ID, workspace=team_id, conversation=channel_id, sender=user_id,
-        thread=root_thread_ts, direct=is_dm, shared_session=channel_wide,
-    )
-
-
-def validate_belle_slack_startup(enabled_workspaces: list[Any]) -> None:
-    """Check Belle policy only when a Slack workspace will connect."""
-    if not enabled_workspaces:
-        return
-    if not belle_slack_policy()["enforce_audience"]:
-        logger.warning("[App] Belle Slack audience rule is disabled")
 
 
 def parse_slack_cron_session(session_id: Any) -> tuple[str, str]:
@@ -172,9 +140,9 @@ def warn_if_slack_cron_delivery_unreachable(
         from belle_agent.integrations.jiuwenswarm.config import (
             slack_default_channel_id_from_config,
         )
-        from belle_agent.integrations.jiuwenswarm.slack_channel import SlackChannel
+        from belle_agent.integrations.jiuwenswarm.slack_push import delivery_is_reachable
 
-        reachable = SlackChannel.delivery_is_reachable(
+        reachable = delivery_is_reachable(
             session_id=session_id,
             default_channel_id=slack_default_channel_id_from_config(),
         )
@@ -265,6 +233,5 @@ __all__ = [
     "slack_audience_metadata",
     "slack_cron_mutation",
     "slack_history_metadata_for_cron_job",
-    "validate_belle_slack_startup",
     "warn_if_slack_cron_delivery_unreachable",
 ]

@@ -447,15 +447,6 @@ def resolve_max_question_messages(slack_conf: Mapping[str, Any]) -> int:
     return value
 
 
-def resolve_decision_forward(slack_conf: Mapping[str, Any]) -> bool:
-    """Resolve the advisory forwarding setting."""
-    raw = slack_conf.get("decision_forward", True)
-    if isinstance(raw, bool):
-        return raw
-    logger.warning("Belle platforms.slack.decision_forward must be a boolean; using true")
-    return True
-
-
 def resolve_sdk_log_level(slack_conf: Mapping[str, Any]) -> str:
     """Resolve the SDK log level, warning on invalid values."""
     raw = str(slack_conf.get("sdk_log_level") or "").strip().upper()
@@ -470,3 +461,40 @@ def resolve_sdk_log_level(slack_conf: Mapping[str, Any]) -> str:
         DEFAULT_SDK_LOG_LEVEL,
     )
     return DEFAULT_SDK_LOG_LEVEL
+
+
+#: Connector-wide settings that a scope holds instead: the scope keys, the form of their values, and the
+#: ``delivery`` of a scope that does what each old value did.
+SCOPE_SETTINGS: Mapping[str, tuple[str, str, Mapping[str, str]]] = {
+    "group_chat_mode": (
+        "delivery.mode", "a list of triggers from mention, reply, all, url and has_file",
+        {"mention": "{mode: [mention]}", "reply": "{mode: [mention, reply]}", "all": "{mode: [all]}", "off": "{mode: []}"},
+    ),
+    "optional_reply_mode": (
+        "delivery.reply and delivery.silence",
+        "reply: optional lets a turn stay silent, and silence says how: post_tool, sentinel or sentinel_unstored",
+        {
+            "post_tool": "{reply: optional}",
+            "sentinel": "{reply: optional, silence: sentinel}",
+            "sentinel_unstored": "{reply: optional, silence: sentinel_unstored}",
+        },
+    ),
+    "session": ("delivery.session", "thread or channel", {"thread": "{session: thread}", "channel": "{session: channel}"}),
+}
+
+
+def refuse_scope_settings(section: Mapping[str, Any], *, where: str = "Belle config platforms.slack") -> None:
+    """Refuse a connector-wide setting that a scope holds instead, naming the scope keys and what the value becomes.
+
+    Two settings of one value would leave unclear which of them a conversation follows.
+    """
+    for key in sorted(set(SCOPE_SETTINGS) & set(section)):
+        scope_key, form, equivalents = SCOPE_SETTINGS[key]
+        value = section[key]
+        # YAML reads an unquoted ``off`` as false.
+        word = "off" if value is False else str(value).strip().lower()
+        if word in equivalents:
+            example = f"For {key}: {word}, write: scopes: [{{match: {{channel: slack}}, delivery: {equivalents[word]}}}]"
+        else:
+            example = f"{value!r} is none of {', '.join(equivalents)}"
+        raise BelleConfigError(f"{where}.{key} is not a setting. Set {scope_key} in a scope instead: {form}. {example}")

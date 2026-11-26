@@ -110,9 +110,9 @@ OpenCode v2, Docker Agent and ACP are experimental.
 | Task models | Yes (16) | Yes | Yes | Yes |
 | Second Brain | Yes (17) | Yes (18) | Yes (18) | Not tested |
 | Stop a turn | Yes | Yes | Yes (19) | Yes (35) |
-| Message joins a running turn | Slack only (20) | Yes (37) | Yes (22) | No (21) |
+| Message joins a running turn | No (20) | Yes (37) | Yes (22) | No (21) |
 
-1. Slack replaces JiuwenSwarm's built-in connector. Mattermost and Matrix use separate Belle extensions. JiuwenSwarm does not mount Belle's Matrix tools. See [Use Belle with JiuwenSwarm](integrations/jiuwenswarm.md#matrix-channel-experimental).
+1. Slack replaces JiuwenSwarm's built-in connector. Mattermost and Matrix use separate Belle extensions. Each channel runs Belle's conversation host in the Gateway. JiuwenSwarm does not mount Belle's Matrix tools. See [Use Belle with JiuwenSwarm](integrations/jiuwenswarm.md#matrix-channel-experimental).
 2. While a scope sets `permissions.tools`, Belle refuses every tool call of every Slack and Mattermost turn, because the tool call does not know its conversation. See [Tool permissions of a scope](integrations/jiuwenswarm.md#tool-permissions-of-a-scope).
 3. A tool at `deny` is not in the model's tool list for that turn. `deny_tools` also removes OpenCode's own tools. See [Tool access](backends/opencode.md#tool-access).
 4. A tool at `deny` or `ask` becomes a session permission. The model still sees a denied tool in its list, and Belle refuses the call. See [Docker Agent scopes](backends/docker-agent.md#scopes).
@@ -131,14 +131,14 @@ OpenCode v2, Docker Agent and ACP are experimental.
 17. Each channel ingests and recalls. The AgentServer's rail recalls without a wait, and not for a cron or heartbeat run. See [Second Brain per platform](second-brain.md#per-platform-behaviour).
 18. Belle ingests and recalls in its own process, and waits for the recall before the turn starts. See [OpenCode Second Brain](backends/opencode.md#second-brain).
 19. A stop closes the turn's stream. See [Sessions and stops](backends/docker-agent.md#sessions-and-stops).
-20. Under `delivery.mid_turn: steer`, in a session for each thread. A channel-wide session queues the message. Mattermost queues it. See [Slack delivery settings](platforms/slack.md#delivery-settings).
+20. JiuwenSwarm takes no message into a running turn. Under `delivery.mid_turn: steer`, the message waits for a turn of its own, as under `queue`.
 21. The message waits for a turn of its own.
 22. Where the agent YAML relays `user_steering_messages_submit`. The shipped agent YAML does. See [Sessions and stops](backends/docker-agent.md#sessions-and-stops).
 23. Belle stores scheduled jobs and delivers their results. See [Scheduled jobs](scheduling.md).
 24. Detached sessions need Belle's scheduler, and Belle does not run it on JiuwenSwarm. See [Select the scheduler](scheduling.md#select-the-scheduler).
 25. JiuwenSwarm's scheduler runs each job in a new session. See [Select the scheduler](scheduling.md#select-the-scheduler).
 26. A Docker Agent run ends with the request that streams it. This is a limit of Docker Agent. See [Sessions and stops](backends/docker-agent.md#sessions-and-stops).
-27. On Slack, JiuwenSwarm runs each chat turn, and Belle keeps no record of it. On Mattermost and Matrix, Belle cannot read or stop a turn of an earlier process. The next process logs the turn, posts a notice that the answer is lost, and marks the message as failed. See [A running turn](platforms/README.md#a-running-turn).
+27. Belle cannot read or stop a turn of an earlier process. The next process logs the turn, posts a notice that the answer is lost, and marks the message as failed. See [A running turn](platforms/README.md#a-running-turn).
 28. After a crash or a stop of Belle, OpenCode still runs the turn, and the next Belle process delivers its answer once. The turn timeout still applies, and the turn budget does not. See [A running turn](platforms/README.md#a-running-turn).
 29. Belle does not yet expire the session of a JiuwenSwarm chat place. Belle refuses `attached_sessions.expire_after_idle_hours` on JiuwenSwarm. See [Attached sessions](config.md#attached-sessions).
 30. Belle drives an agent harness over the Agent Client Protocol, through a relay socket. The column holds what Belle checked on OpenCode and Docker Agent. One key switches a harness between its integration and ACP. See [Switch a harness](config.md#switch-a-harness-between-its-integration-and-acp). For Docker Agent, see [Bindings](backends/acp.md#bindings). With a connection for each conversation, each agent process lives until Belle closes its connection. No idle limit ends it. See [ACP backend](backends/acp.md).

@@ -1,5 +1,6 @@
 """Who gets a turn, once, and in what order. Every backend must pass."""
 
+import logging
 from dataclasses import replace
 
 from conformance_kit import ModelTurn, as_file
@@ -211,3 +212,26 @@ scopes:
     assert [(entry["name"], entry["uri"].partition(",")[0]) for entry in shared.files] == [
         ("kite-bridle.md", "data:text/markdown;base64")
     ]
+
+
+async def test_the_start_names_the_triggers_of_each_conversation_and_warns_where_they_are_likely_a_slip(build_world, caplog):
+    rules = """
+scopes:
+  - match: {channel: loopback, chat: C1}
+    delivery: {mode: [url]}
+  - match: {channel: loopback, chat: C2}
+    delivery: {mode: []}
+  - match: {channel: loopback, chat: C3}
+    delivery: {mode: [all, url]}
+  - match: {channel: loopback, chat: C4}
+    delivery: {mode: [mention, url]}
+"""
+    with caplog.at_level(logging.INFO, logger="belle_agent.host"):
+        await build_world(rules)
+
+    said = [record.getMessage() for record in caplog.records]
+    assert any("conversation C1 settles on [url], with neither mention nor all" in line for line in said)
+    assert any("conversation C2 settles on no trigger" in line for line in said)
+    assert any("conversation C3 settles on all beside url" in line for line in said)
+    assert not any("conversation C4" in line for line in said)
+    assert any("triggers:" in line and "C1 mode=[url]" in line and "others mode=[mention]" in line for line in said)

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from belle_agent.config import BelleConfigError, platform_section
+from belle_agent.platforms.slack.config import refuse_scope_settings
 
 _HOST_KEYS = frozenset({
     "enabled", "default_channel_id", "allow_from",
@@ -12,7 +13,7 @@ _HOST_KEYS = frozenset({
 
 _BELLE_KEYS = frozenset({
     "workspaces", "command_name", "app_messages", "app_messages_from",
-    "optional_reply_mode", "group_chat_mode", "acknowledge_mode",
+    "acknowledge_mode",
     "acknowledgement_text", "thinking_status",
     "queued_status", "steered_status", "session_surface",
     "decision_questions_file", "decision_forward", "sdk_log_level",
@@ -48,6 +49,9 @@ def slack_tool_config(host_config: dict[str, Any], belle_config: dict[str, Any])
             "Belle platforms.slack.enabled is false, and the JiuwenSwarm channel serves Slack only. Remove the key or set"
             " it to true. JiuwenSwarm's channels.slack.enabled turns its Slack channel off"
         )
+    refuse_scope_settings(belle)
+    # JiuwenSwarm's own template sets ``session``: the Slack channel reads it.
+    refuse_scope_settings({key: value for key, value in host.items() if key != "session"}, where="JiuwenSwarm channels.slack")
     if overlap := host.keys() & _BELLE_KEYS:
         raise ValueError(f"Move channels.slack settings to Belle platforms.slack: {', '.join(sorted(overlap))}")
     if overlap := belle.keys() & _HOST_KEYS:

@@ -11,12 +11,12 @@ import json
 
 import pytest
 
-from belle_agent.platforms.slack.slack_dedup import SlackEventDedupStore
+from belle_agent.admission.dedup import EventDedupStore
 
 
 @pytest.mark.asyncio
 async def test_remember_reports_first_sighting_then_duplicates(tmp_path):
-    store = SlackEventDedupStore(tmp_path / "seen.json")
+    store = EventDedupStore(tmp_path / "seen.json")
 
     assert await store.remember("T1:C1:1710000000.000100") is True
     assert await store.remember("T1:C1:1710000000.000100") is False
@@ -27,10 +27,10 @@ async def test_remember_reports_first_sighting_then_duplicates(tmp_path):
 async def test_window_survives_a_restart(tmp_path):
     """The whole point: a fresh store on the same path still knows the key."""
     path = tmp_path / "seen.json"
-    assert await SlackEventDedupStore(path).remember("T1:C1:ts-1") is True
+    assert await EventDedupStore(path).remember("T1:C1:ts-1") is True
 
     # A new instance is what a restart produces.
-    restarted = SlackEventDedupStore(path)
+    restarted = EventDedupStore(path)
     assert await restarted.remember("T1:C1:ts-1") is False
     assert await restarted.remember("T1:C1:ts-2") is True
 
@@ -38,7 +38,7 @@ async def test_window_survives_a_restart(tmp_path):
 @pytest.mark.asyncio
 async def test_oldest_entries_are_evicted_at_the_cap(tmp_path):
     path = tmp_path / "seen.json"
-    store = SlackEventDedupStore(path, max_entries=3)
+    store = EventDedupStore(path, max_entries=3)
 
     for i in range(3):
         assert await store.remember(f"key-{i}") is True
@@ -58,7 +58,7 @@ async def test_a_corrupt_file_starts_a_fresh_window_instead_of_failing(tmp_path)
     path = tmp_path / "seen.json"
     path.write_text("{not json at all", encoding="utf-8")
 
-    store = SlackEventDedupStore(path)
+    store = EventDedupStore(path)
     assert await store.remember("T1:C1:ts-1") is True
     assert await store.remember("T1:C1:ts-1") is False
     assert json.loads(path.read_text(encoding="utf-8"))["events"] == ["T1:C1:ts-1"]
@@ -71,13 +71,13 @@ async def test_a_corrupt_file_starts_a_fresh_window_instead_of_failing(tmp_path)
 async def test_unexpected_shapes_are_tolerated(tmp_path, content):
     path = tmp_path / "seen.json"
     path.write_text(content, encoding="utf-8")
-    assert await SlackEventDedupStore(path).remember("k") is True
+    assert await EventDedupStore(path).remember("k") is True
 
 
 @pytest.mark.asyncio
 async def test_persistence_failure_still_admits_the_message(tmp_path, monkeypatch):
     """Losing durability is bad; dropping a user's message is worse."""
-    store = SlackEventDedupStore(tmp_path / "seen.json")
+    store = EventDedupStore(tmp_path / "seen.json")
 
     def _explode(*args, **kwargs):
         raise OSError("read-only file system")
@@ -92,7 +92,7 @@ async def test_persistence_failure_still_admits_the_message(tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 async def test_concurrent_callers_admit_a_key_exactly_once(tmp_path):
-    store = SlackEventDedupStore(tmp_path / "seen.json")
+    store = EventDedupStore(tmp_path / "seen.json")
 
     results = await asyncio.gather(*(store.remember("same-key") for _ in range(12)))
 
@@ -104,8 +104,8 @@ async def test_concurrent_callers_admit_a_key_exactly_once(tmp_path):
 async def test_two_stores_on_one_file_see_each_other(tmp_path):
     """Cross-process behaviour, approximated by two independent instances."""
     path = tmp_path / "seen.json"
-    first = SlackEventDedupStore(path)
-    second = SlackEventDedupStore(path)
+    first = EventDedupStore(path)
+    second = EventDedupStore(path)
 
     assert await first.remember("shared") is True
     assert await second.remember("shared") is False
@@ -114,6 +114,6 @@ async def test_two_stores_on_one_file_see_each_other(tmp_path):
 @pytest.mark.asyncio
 async def test_empty_key_is_never_recorded(tmp_path):
     path = tmp_path / "seen.json"
-    store = SlackEventDedupStore(path)
+    store = EventDedupStore(path)
     assert await store.remember("") is True
     assert not path.exists()

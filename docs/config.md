@@ -29,7 +29,7 @@ The runtime path is `None` when neither a valid `XDG_RUNTIME_DIR` nor an explici
 runtime override exists. None of these paths creates a directory until a caller
 uses it. Invalid YAML and invalid top-level types also raise `BelleConfigError`.
 
-Keep `scopes`, `people`, `roles`, `second_brain`, and `models` in this file. Connector UX keys (`group_chat_mode`, acknowledgements, streaming, Block Kit, and related settings) also live here under `platforms.slack`. See [Slack connector](platforms/slack.md) for their effects. For a full JiuwenSwarm setup, use the matching [`belle/20261013` branches](integrations/jiuwenswarm.md#build-branches).
+Keep `scopes`, `people`, `roles`, `second_brain`, and `models` in this file. Connector UX keys (acknowledgements, streaming, Block Kit, and related settings) also live here under `platforms.slack`. A conversation's triggers, silence and session are scope keys: see [Settings that a scope holds](#settings-that-a-scope-holds). See [Slack connector](platforms/slack.md) for their effects. For a full JiuwenSwarm setup, use the matching [`belle/20261013` branches](integrations/jiuwenswarm.md#build-branches).
 
 ## Top-level keys
 
@@ -338,8 +338,48 @@ When Belle runs as the JiuwenSwarm Slack channel extension, connection admission
 
 | Location | Keys |
 | --- | --- |
-| JiuwenSwarm `channels.slack` | `enabled`, `default_channel_id`, `allow_from`, `allowed_channel_ids`, `session`, `send_file_allowed`, and usually the token pair |
-| Belle `platforms.slack` | `workspaces`, `command_name`, `app_messages`, `app_messages_from`, `optional_reply_mode`, `group_chat_mode`, `acknowledge_mode`, acknowledgement and status strings/emojis, `session_surface`, `decision_*`, streaming and activity-card keys, Block Kit / table render keys, digital avatar and naming keys, `enable_memory`, `home_tab_welcome`, `max_question_messages`, history limits, `search_enabled`, `enforce_audience`, and the rest of the example file |
+| JiuwenSwarm `channels.slack` | `enabled`, `default_channel_id`, `allow_from`, `allowed_channel_ids`, `session` (only `thread`), `send_file_allowed`, and usually the token pair |
+| Belle `platforms.slack` | `workspaces`, `command_name`, `app_messages`, `app_messages_from`, `acknowledge_mode`, acknowledgement and status strings/emojis, `session_surface`, `decision_*`, streaming and activity-card keys, Block Kit / table render keys, naming keys, `home_tab_welcome`, `max_question_messages`, history limits, `search_enabled`, `enforce_audience`, the JiuwenSwarm-only keys below, and the rest of the example file |
+
+On JiuwenSwarm, the Slack channel runs Belle's conversation host over the
+same Slack connector as Belle's launcher. These Belle keys act on JiuwenSwarm
+only, and the launcher's connector warns at start that they do nothing there:
+`group_digital_avatar`, `my_user_id`, `principal_name` and `enable_memory`
+(JiuwenSwarm's group avatar pipeline), `sdk_log_level` (the level of the Slack
+SDK's logs in JiuwenSwarm's handlers), and `default_channel_id` (where a
+cron result, a heartbeat or a file goes when its push names no channel).
+
+JiuwenSwarm's config template writes `channels.slack.session: thread`, which is
+the default of `delivery.session`. Belle accepts `thread` there and refuses any
+other value with an error that names `delivery.session`.
+
+### Settings that a scope holds
+
+Belle refuses these `platforms.slack` keys at start, on both hosts. The error
+names the scope key to set instead, and the `delivery` that does what the
+value did. JiuwenSwarm's `channels.slack` refuses
+`group_chat_mode` and `optional_reply_mode` the same way.
+
+| Key: value | Scope `delivery` |
+| --- | --- |
+| `group_chat_mode: mention` | `{mode: [mention]}` |
+| `group_chat_mode: reply` | `{mode: [mention, reply]}` |
+| `group_chat_mode: all` | `{mode: [all]}` |
+| `group_chat_mode: off` | `{mode: []}` |
+| `optional_reply_mode: post_tool` | `{reply: optional}` |
+| `optional_reply_mode: sentinel` | `{reply: optional, silence: sentinel}` |
+| `optional_reply_mode: sentinel_unstored` | `{reply: optional, silence: sentinel_unstored}` |
+| `session: thread` or `channel` | `{session: thread}` or `{session: channel}` |
+
+See [Let a turn stay silent](scopes.md#let-a-turn-stay-silent) for `delivery.silence`.
+
+For example, this scope reads every message of the Slack channels:
+
+```yaml
+scopes:
+  - match: {channel: slack, chat_type: [channel, group]}
+    delivery: {mode: [all]}
+```
 
 Both places take an `enabled` key, with different meanings. JiuwenSwarm's
 `channels.slack.enabled` turns its Slack channel on and off. Belle's

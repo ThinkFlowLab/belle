@@ -30,7 +30,7 @@ _BASE_CONNECTOR = (
     / "slack"
     / "slack_connect.py"
 )
-_CONNECTOR = _BELLE_ROOT / "integrations" / "jiuwenswarm" / "slack_channel.py"
+_CONNECTOR = _BELLE_ROOT / "platforms" / "slack" / "connector.py"
 _COMMAND_UI = _BELLE_ROOT / "platforms" / "slack" / "command_ui.py"
 _SDK_METHOD_RE = re.compile(r"^[a-z]+_[a-zA-Z0-9_]+$")
 _CLIENT_NAMES = frozenset({"client", "_client", "web_client", "slack_client"})
@@ -262,7 +262,7 @@ def test_slack_sources_are_found() -> None:
     names = {path.name for path in _slack_sources()}
     for expected in (
         "slack_connect.py",
-        "slack_channel.py",
+        "connector.py",
         "slack_toolkits.py",
     ):
         assert expected in names, f"{expected} is no longer covered by the scan"

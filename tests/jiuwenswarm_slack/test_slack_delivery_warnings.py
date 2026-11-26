@@ -1,9 +1,7 @@
 """Warn when Slack cron jobs or heartbeats have no delivery channel."""
 
 import logging
-import time
 from contextlib import contextmanager
-from types import SimpleNamespace
 from collections.abc import Iterator
 from typing import Any
 
@@ -11,10 +9,9 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("cron_hooks")
 
-from belle_agent.integrations.jiuwenswarm.slack_channel import (
-    SlackChannel,
-    SlackChannelConfig,
-    describe_slack_delivery_reachability,
+from belle_agent.integrations.jiuwenswarm.slack_push import (
+    delivery_is_reachable,
+    resolve_delivery,
     warn_if_heartbeat_relay_unreachable,
 )
 from jiuwenswarm.gateway.cron.controller import CronController
@@ -28,9 +25,7 @@ _SLACK_SESSION = f"slack_T-TEAM_{_SLACK_CHANNEL}_U-ONE"
 _WEB_SESSION = "web_42"
 
 _SLACK_ROUTING_LOGGER = "belle_agent.integrations.jiuwenswarm.slack_routing"
-_SLACK_CONNECT_LOGGER = (
-    "belle_agent.integrations.jiuwenswarm.slack_channel"
-)
+_SLACK_CONNECT_LOGGER = "belle_agent.integrations.jiuwenswarm.slack_push"
 
 
 @contextmanager
@@ -109,27 +104,27 @@ def _create_params(**overrides: Any) -> dict[str, Any]:
 
 def test_the_predicate_runs_the_real_ladder() -> None:
     """Each rung answers, in order, and rung 4 is the producers' only fallback."""
-    assert SlackChannel.resolve_delivery(
+    assert resolve_delivery(
         metadata={"slack_channel_id": "C-META", "slack_thread_ts": "1.2"},
         session_id=_SLACK_SESSION,
         default_channel_id="C-FALLBACK",
     ) == ("C-META", "1.2")
-    assert SlackChannel.resolve_delivery(
+    assert resolve_delivery(
         session_id="slack_T_C-SESS_1712345678.000100",
         default_channel_id="C-FALLBACK",
     ) == ("C-SESS", "1712345678.000100")
-    assert SlackChannel.resolve_delivery(
+    assert resolve_delivery(
         session_id=_WEB_SESSION, default_channel_id=" C-FALLBACK "
     ) == ("C-FALLBACK", "")
 
-    assert SlackChannel.delivery_is_reachable(session_id=_SLACK_SESSION)
-    assert not SlackChannel.delivery_is_reachable(session_id=_WEB_SESSION)
-    assert SlackChannel.delivery_is_reachable(
+    assert delivery_is_reachable(session_id=_SLACK_SESSION)
+    assert not delivery_is_reachable(session_id=_WEB_SESSION)
+    assert delivery_is_reachable(
         session_id=_WEB_SESSION, default_channel_id="C-FALLBACK"
     )
     # A heartbeat has no session at all, so rung 4 is all it can ever reach.
-    assert not SlackChannel.delivery_is_reachable(session_id=None)
-    assert SlackChannel.delivery_is_reachable(
+    assert not delivery_is_reachable(session_id=None)
+    assert delivery_is_reachable(
         session_id=None, default_channel_id="C-FALLBACK"
     )
 
@@ -142,10 +137,10 @@ def test_a_session_named_by_channel_alone_is_deliverable() -> None:
     channel's root instead of falling through to the operator's blanket
     fallback.
     """
-    assert SlackChannel.resolve_delivery(
+    assert resolve_delivery(
         session_id=f"slack_T-TEAM_{_SLACK_CHANNEL}", default_channel_id="C-FALLBACK"
     ) == (_SLACK_CHANNEL, "")
-    assert SlackChannel.delivery_is_reachable(
+    assert delivery_is_reachable(
         session_id=f"slack_T-TEAM_{_SLACK_CHANNEL}"
     )
 
@@ -278,122 +273,13 @@ def test_a_reachability_check_that_itself_fails_stays_a_warning(
 # ── 2. At startup, folded into the per-channel summary ───────────────────────
 
 
-def _job(job_id: str, *, targets: str = "slack", session_id: str = "", enabled: bool = True) -> Any:
-    return SimpleNamespace(
-        id=job_id,
-        targets=targets,
-        session_id=session_id,
-        enabled=enabled,
-        created_at=time.time(),
-    )
-
-
-class _StubStore:
-    def __init__(self, jobs: list[Any] | None = None, error: Exception | None = None):
-        self._jobs = jobs or []
-        self._error = error
-
-    async def list_jobs(self) -> list[Any]:
-        if self._error is not None:
-            raise self._error
-        return list(self._jobs)
-
-
-@pytest.mark.asyncio
-async def test_the_startup_summary_counts_a_mix_of_jobs() -> None:
-    jobs = [
-        _job("ok-1", session_id=_SLACK_SESSION),
-        _job("ok-2", session_id="slack_T_C-TWO_1712345678.000100"),
-        _job("broken-1", session_id=_WEB_SESSION),
-        _job("broken-2", session_id=""),
-        # Disabled, and jobs for other connectors: neither is counted.
-        _job("disabled", session_id=_WEB_SESSION, enabled=False),
-        _job("elsewhere", targets="web", session_id=_WEB_SESSION),
-    ]
-
-    with _captured(_SLACK_CONNECT_LOGGER) as records:
-        message = await describe_slack_delivery_reachability(
-            SlackChannelConfig(),
-            cron_store=_StubStore(jobs),
-            heartbeat_target="web",
-        )
-
-    assert "2 of 4 enabled Slack cron job(s) cannot resolve a channel" in message
-    assert "(broken-1, broken-2)" in message
-    assert "channels.slack.default_channel_id is unset" in message
-    assert "heartbeat.target=web is not Slack" in message
-    assert message in _messages(records, logging.WARNING)
-
-
-@pytest.mark.asyncio
-async def test_the_startup_summary_is_information_when_everything_resolves() -> None:
-    with _captured(_SLACK_CONNECT_LOGGER) as records:
-        message = await describe_slack_delivery_reachability(
-            SlackChannelConfig(),
-            cron_store=_StubStore([_job("ok-1", session_id=_SLACK_SESSION)]),
-            heartbeat_target="web",
-        )
-
-    assert "all 1 enabled Slack cron job(s) resolve a channel" in message
-    assert message in _messages(records, logging.INFO)
-    assert not _messages(records, logging.WARNING)
-
-
-@pytest.mark.asyncio
-async def test_a_fallback_makes_every_slack_job_reachable() -> None:
-    with _captured(_SLACK_CONNECT_LOGGER) as records:
-        message = await describe_slack_delivery_reachability(
-            SlackChannelConfig(default_channel_id="C-FALLBACK"),
-            cron_store=_StubStore([_job("broken-1", session_id=_WEB_SESSION)]),
-            heartbeat_target="slack",
-        )
-
-    assert "all 1 enabled Slack cron job(s) resolve a channel" in message
-    assert "heartbeat.target=slack falls back to default_channel_id" in message
-    assert "channels.slack.default_channel_id=C-FALLBACK" in message
-    assert message in _messages(records, logging.INFO)
-
-
-@pytest.mark.asyncio
-async def test_the_startup_summary_notes_a_heartbeat_it_cannot_deliver() -> None:
-    with _captured(_SLACK_CONNECT_LOGGER) as records:
-        message = await describe_slack_delivery_reachability(
-            SlackChannelConfig(),
-            cron_store=_StubStore([]),
-            heartbeat_target="slack",
-        )
-
-    assert "no enabled Slack cron job" in message
-    assert "heartbeat.target=slack has no fallback and can never be delivered" in message
-    assert message in _messages(records, logging.WARNING)
-
-
-@pytest.mark.asyncio
-async def test_an_unreadable_cron_store_warns_rather_than_raising() -> None:
-    """A malformed cron_jobs.json must not stop the Slack connector coming up."""
-    with _captured(_SLACK_CONNECT_LOGGER) as records:
-        message = await describe_slack_delivery_reachability(
-            SlackChannelConfig(),
-            cron_store=_StubStore(error=OSError("cron_jobs.json is unreadable")),
-            heartbeat_target="web",
-        )
-
-    assert "the cron store could not be read" in message
-    assert "cron_jobs.json is unreadable" in message
-    assert message in _messages(records, logging.WARNING)
-
-
-# ── 3. The heartbeat ─────────────────────────────────────────────────────────
-
-
 def test_a_heartbeat_aimed_at_slack_with_no_fallback_warns() -> None:
     with _captured(_SLACK_CONNECT_LOGGER) as records:
         message = warn_if_heartbeat_relay_unreachable(
             heartbeat_target="slack", default_channel_id=""
         )
 
-    assert "no heartbeat" in message and "will ever be delivered to Slack" in message
-    assert "channels.slack.default_channel_id is unset" in message
+    assert "no Slack channel receives a heartbeat" in message
     assert message in _messages(records, logging.WARNING)
 
 

@@ -11,13 +11,14 @@ from types import SimpleNamespace
 import pytest
 
 from belle_agent.integrations.jiuwenswarm import second_brain_gateway
-from belle_agent.integrations.jiuwenswarm.slack_channel import SlackChannel
 from jiuwenswarm.gateway.channel_manager.channel_manager import ChannelManager
 
 
 class _Channel:
     channel_id = "slack"
-    bind_agent_client = SlackChannel.bind_agent_client
+
+    def bind_agent_client(self, agent_client) -> None:
+        second_brain_gateway.wire_brain_ingest_hook(self, agent_client)
 
     def __init__(self) -> None:
         self.hook = None

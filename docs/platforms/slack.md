@@ -40,7 +40,9 @@ Belle Agent's `scripts/generate_slack_manifest.py` generates the manifests from 
 ## Connect through JiuwenSwarm
 
 Belle's channel extension replaces JiuwenSwarm's built-in Slack connector.
-Without the extension, JiuwenSwarm uses its built-in connector and
+The extension runs Belle's conversation host over this connector, as Belle's
+launcher does, and the AgentServer runs each turn. This guide applies to both
+hosts, except where it names one. Without the extension, JiuwenSwarm uses its built-in connector and
 `channels.slack` credentials. To use Belle, expose the installed extension
 directory to JiuwenSwarm's extension loader and allow the channel override:
 
@@ -87,6 +89,8 @@ channel from starting.
 
 `enabled`, `default_channel_id`, `allow_from`, `allowed_channel_ids`,
 `session`, and `send_file_allowed` remain under JiuwenSwarm's `channels.slack`.
+Belle accepts only `thread` for `session`, the value of JiuwenSwarm's
+template: a scope's `delivery.session` sets a conversation's session.
 Belle's `platforms.slack.reply_in_thread` overrides JiuwenSwarm's boolean setting.
 Without a Belle value, `true` means `multi` and `false` means `none`.
 The token pair may be in Belle's `platforms.slack` block.
@@ -101,15 +105,14 @@ in this guide belong under Belle's `platforms.slack` block.
 | `app_token` | string (default: empty) | An environment reference, such as `${SLACK_APP_TOKEN}`, to the Socket Mode token (`xapp-...`) with `connections:write`. Belle refuses a literal token. |
 | `workspaces` | list (default: `[]`) | Several installations in one process. Each entry accepts only `bot_token`, `app_token`, `enabled`, and `default_channel_id`. A nonempty list takes precedence over the top-level token pair. `group_digital_avatar` must be off when more than one workspace is enabled. |
 | `enabled` | boolean (default: empty) | Enable the connector. Empty connects when both tokens resolve, and `false` turns it off. A workspace entry without `enabled` connects when both tokens are present. |
-| `default_channel_id` | string (default: empty) | Destination for outbound messages without request context. A workspace entry can override it. |
+| `default_channel_id` | string (default: empty) | JiuwenSwarm only. Where a cron result, a heartbeat or a file goes when its push names no channel. A workspace entry can override it for the pushes of its workspace. With several workspaces, a push that names no workspace fails, and JiuwenSwarm reports it as a failed push. The error names what to set: the workspace in the push's request (`slack_team_id`, or a Slack session id), or the push's channel. |
 | `allow_from` | list of user IDs (default: `[]`) | Accept these senders. Empty accepts all human senders. |
 | `allowed_channel_ids` | list of conversation IDs (default: `[]`) | Accept these channels. Empty accepts all channels. DMs are unaffected. An exact-chat delivery, model, or history scope can opt in an omitted channel. |
 | `app_messages` | `none`, `listed`, or `all` (default: `none`) | Admit app-posted messages with a `user` field. The bot's own messages and app messages without a user remain excluded. Slack's own users, Slack (`USLACK`) and Slackbot (`USLACKBOT`), count as an app with no app ID, so only `all` admits their posts. Their direct messages with the bot, such as the notice that the bot was removed from a channel, never start a turn: Slack refuses a reply there. |
 | `app_messages_from` | list of app IDs (default: `[]`) | App IDs admitted when `app_messages: listed`. Use `A...` app IDs, not installation-specific bot IDs. |
-| `group_chat_mode` | `mention`, `reply`, `all`, or `off` (default: `mention`) | Connector-wide channel trigger. `reply` also reads replies under the bot's messages. `all` reads other channel messages. DMs are unaffected. |
 | `reply_in_thread` | `none`, `multi`, or `all` (default: `multi`) | Where a root-level message opens a thread. `multi` covers public channels, private channels, and group DMs. `all` adds the one-to-one DM. A message already in a thread is answered there under every word. `true` reads as `multi` and `false` as `none`. |
-| `session` | `thread` or `channel` (default: `thread`) | Connector-wide session boundary for non-DM messages. An explicit scope `delivery.session` takes precedence. DMs stay per user. |
-| `optional_reply_mode` | `sentinel`, `sentinel_unstored`, or `post_tool` (default: `post_tool`) | How a room whose `reply` is `optional` expresses silence. `sentinel`: the turn answers with exactly `NO_REPLY` and the connector withholds that reply. `sentinel_unstored`: the same, and a withheld reply leaves no message in the context. `post_tool`: no token. The connector withholds every reply in such a room. The turn reaches the conversation through `post_message`. The call must name a destination. An unrecognised word uses the default. |
+
+Belle refuses `group_chat_mode`, `optional_reply_mode` and `session` in `platforms.slack` at start. A scope holds each of them: `delivery.mode`, `delivery.reply` and `delivery.session`. The error names the scope key. See [Settings that a scope holds](../config.md#settings-that-a-scope-holds).
 
 Each workspace needs its own app and tokens. `workspaces` belongs in Belle Agent; connection credentials can also use JiuwenSwarm's single-workspace token pair. Other Belle keys apply to every connection. Use [Slack scope rules](#slack-scope-rules) for conversation-specific behavior. Before admitting another app, check its sender IDs: allow lists, scopes, and sessions trust them.
 
@@ -141,7 +144,7 @@ History and search send selected Slack content to the model provider. Slack scop
 | `decision_questions_file` | path string (default: empty) | Optional JSON question overrides relative to the configuration directory. |
 | `decision_forward` | boolean (default: `true`) | Send successful typed-decision answers to the agent as advisory text. Without a decision model, no decision call is made. |
 | `max_question_messages` | whole number, 1 or more (default: `10`) | The most Slack messages that one question or approval may take. Belle refuses a longer question and says why. |
-| `sdk_log_level` | `CRITICAL`, `ERROR`, `WARNING`, `INFO`, or `DEBUG` (default: `WARNING`) | Log level for `slack_bolt` and `slack_sdk`, subject to the shared logging handlers. |
+| `sdk_log_level` | `CRITICAL`, `ERROR`, `WARNING`, `INFO`, or `DEBUG` (default: `WARNING`) | JiuwenSwarm only. Log level for `slack_bolt` and `slack_sdk` in JiuwenSwarm's log handlers. |
 
 Emoji values are names without colons. `disabled` suppresses one reaction. Blank uses its default. `acknowledge_mode: off` suppresses all acknowledgement reactions and statuses.
 
@@ -155,11 +158,11 @@ Emoji values are names without colons. `disabled` suppresses one reaction. Blank
 | `brain_react_success` | emoji name (default: `brain`) | Mark a document present in the second-brain corpus. |
 | `brain_react_declined` | emoji name (default: `x`) | Mark a document declined without an error. |
 | `brain_react_failure` | emoji name (default: `warning`) | Mark failed document ingestion. |
-| `group_digital_avatar` | boolean (default: `false`) | Route channel traffic through the group-avatar relevance and reply-location pipeline. |
-| `my_user_id` | user ID string (default: empty) | Person represented by the group avatar. Required for that feature. |
-| `principal_name` | string (default: empty) | Name for that person. Empty resolves it through Slack. |
+| `group_digital_avatar` | boolean (default: `false`) | JiuwenSwarm only. Route channel traffic through JiuwenSwarm's group-avatar relevance and reply-location pipeline. Off when more than one workspace is enabled: Belle refuses that at start. |
+| `my_user_id` | user ID string (default: empty) | JiuwenSwarm only. Person represented by the group avatar. With `group_digital_avatar` on, Belle refuses to start without it. |
+| `principal_name` | string (default: empty) | JiuwenSwarm only. Name for that person. Empty resolves it through Slack. |
 | `bot_name` | string (default: empty) | Name used to recognize plain-text bot mentions. |
-| `enable_memory` | boolean (default: `false`) | Enable connector memory support. |
+| `enable_memory` | boolean (default: `false`) | JiuwenSwarm only. Ask JiuwenSwarm for memory on the turns of the group avatar. |
 | `send_file_allowed` (host) | boolean (default: `false` for Slack) | Offer JiuwenSwarm's `send_file_to_user` tool to Slack turns. |
 
 Second-brain ingestion selects conversations through Belle Agent's `second_brain.ingest.channels`. Group avatars need `my_user_id`. File uploads need `files:write`.
@@ -191,16 +194,16 @@ Second-brain ingestion selects conversations through Belle Agent's `second_brain
 
 ### Channel reading modes
 
-`group_chat_mode` sets the channel trigger. Modes are cumulative:
+A scope's `delivery.mode` sets the channel trigger. Without a scope, the bot answers `@bot` mentions:
 
-| Mode | The bot answers |
+| Trigger | The bot answers |
 |:-----|:----------------|
 | `mention` | `@bot` mentions (default) |
-| `reply` | the above, plus thread replies posted under one of the bot's own messages |
-| `all` | the above, plus every other message in allowed channels |
-| `off` | nothing in channels, not even mentions |
+| `reply` | thread replies posted under one of the bot's own messages |
+| `all` | every message in allowed channels, mentions too |
+| `url`, `has_file` | a message with a link, or with a file |
 
-Unlike Telegram's modes, Slack's `reply` and `all` retain mentions through `app_mention`. Only `off` silences them.
+An empty list answers nothing in channels, not even mentions.
 
 `all` respects `allowed_channel_ids`. `reply` needs the bot's ID from `auth.test` at startup. If that call fails, it answers nothing. DMs need no mention.
 
@@ -227,8 +230,6 @@ The tool preserves complete names and descriptions when it projects matches; it 
 Search display fields default to 250 characters. Set `max_field_chars` to return more of those fields; IDs, timestamps, and permalinks stay whole. Coverage counts truncated fields. Slack limits a search page to 20 results, and `coverage.next_cursor` continues it.
 
 `read_slack_canvas` uses Slack's `canvases.getContent` API. It returns the whole canvas as markdown by default, or HTML when `content_format: html` is given. It checks the source conversation's audience before reading. Content above `canvas_read_max_chars` is refused without a partial document.
-
-`group_chat_mode` is the connector-wide default. Use a `scopes:` rule in Belle config for per-conversation triggers or prompts. See [Slack scope rules](#slack-scope-rules).
 
 By default, accepted requests get `acknowledgement_emoji`. `text` posts `acknowledgement_text`, `both` does both, and `off` disables acknowledgement. `allow_from` refusals get `rejected_emoji`. Excluded channels get no response. Reactions need tier 1 `reactions:write`. If unavailable, processing continues and the connector logs the failure.
 
@@ -290,21 +291,20 @@ Slack uses `channel` for a public channel, `group` for a private channel, `im` f
 | `prompt`, `prompt_append` | Standing text added after the user's message. The connector labels the trigger, for example `[trigger: url]`, when it adds a prompt. |
 | `mid_turn` | `queue` waits and starts a separate turn. `cancel` stops the running turn. `steer` joins its next model call. On a backend that cannot steer, `steer` waits as `queue` does. Default: `queue`. |
 | `session` | `thread` gives each thread its own session. `channel` shares one session across the room. Default: `thread`. DMs already use one session per person. |
-| `reply` | `required` delivers a reply. `optional` lets the turn stay silent, in the form `platforms.slack.optional_reply_mode` sets. Default: `required`. DMs always require a reply. |
-| `silence` | With Belle's launcher, how a turn whose `reply` is `optional` stays silent: `post_tool`, `sentinel` or `sentinel_unstored`. See [Let a turn stay silent](../scopes.md#let-a-turn-stay-silent). The JiuwenSwarm channel reads `platforms.slack.optional_reply_mode` instead. |
+| `reply` | `required` delivers a reply. `optional` lets the turn stay silent, as `silence` says. Default: `required`. DMs always require a reply. |
+| `silence` | Where `reply` is `optional`: `post_tool` withholds the final, and the turn posts through `post_message`. `sentinel` posts the final unless it is `NO_REPLY`. `sentinel_unstored` does the same, and keeps a silent final out of the session on JiuwenSwarm. Default: `post_tool`. See [Let a turn stay silent](../scopes.md#let-a-turn-stay-silent). |
 | `events` | Mapping from Slack event families to `off`, `context`, or `turn`. See [Event rules](#event-rules). |
 
 `mention` is not implicit in `mode`. For example, `mode: [url]` ignores a plain mention without a link. A URL trigger receives the link in the message without opening the page. Ask the agent to open it in `prompt` or `prompt_append` if analysis needs the page contents.
 
-`session: channel` shares history, one running turn, and one bounded queue across all threads in the channel. Replies still appear in the originating thread. Changing `session` starts a new session rather than merging old thread histories. JiuwenSwarm queues a message that requests `mid_turn: steer` in a channel-wide session. `mid_turn: cancel` lets anyone who can post stop another person's running turn.
+`session: channel` shares history, one running turn, and one bounded queue across all threads in the channel. Replies still appear in the originating thread. Changing `session` starts a new session rather than merging old thread histories. JiuwenSwarm takes no message into a running turn: under `mid_turn: steer`, a message waits as under `queue`. `mid_turn: cancel` lets anyone who can post stop another person's running turn.
 
-Under `optional_reply_mode: post_tool`, the connector withholds replies in rooms with `reply: optional`. The agent must use `post_message` to answer. JiuwenSwarm reports three consequences at startup.
+In rooms with `reply: optional` and the default `silence: post_tool`, the connector withholds the final. The agent must use `post_message` to answer. This has two consequences:
 
 - A `permissions` rule that denies `post_message` leaves the room unable to answer.
-- With `enable_streaming: true`, Slack shows a preview of a withheld reply. The connector clears the preview afterwards.
-- `post_message` refuses calls without a destination. Each turn must name a thread or the room top level. `reply_in_thread` no longer chooses that destination. Use `sentinel` when `reply_in_thread` must choose it.
+- A `post_message` call that names no destination posts at the room's top level: `reply_in_thread` does not choose a thread. A turn that answers in a thread names it.
 
-The destination is `chat_id` for a conversation, or `reply_to_message_id` for a thread inside the originating one. Either argument alone satisfies the requirement, and a thread reply needs no `chat_id`. JiuwenSwarm states the conversation and the settled thread in the turn's envelope, so both values are within a turn's reach. The refusal also reports the originating conversation's ID.
+The destination is `chat_id` for a conversation, or `reply_to_message_id` for a thread inside the originating one. A thread reply needs no `chat_id`. The turn's envelope states the conversation and the settled thread, so both values are within a turn's reach.
 
 `post_message` returns `chat_id`, the first `message_id`, `thread_id`, and `parts`. Split posts also return every `part_message_ids` value. If a later part fails, the error lists the parts already sent; retrying the whole post can duplicate them.
 
@@ -331,7 +331,7 @@ Slack file against the source conversation before uploading any of the list.
 
 Search `limit` accepts integers from 1 to 20.
 
-`session` and `reply` must be set for a room or a kind of room, not for a sender. The same restriction applies to `events`. JiuwenSwarm reports invalid combinations at startup and ignores the affected key.
+`session` and `reply` must be set for a room or a kind of room, not for a sender. The same restriction applies to `events`. Belle reports invalid combinations at startup and ignores the affected key.
 
 #### Event rules
 

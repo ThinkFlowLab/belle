@@ -15,7 +15,7 @@ from jiuwenswarm.gateway.channel_manager.im_platforms.slack.slack_connect import
 from openjiuwen.core.runner.callback.framework import AsyncCallbackFramework
 
 from belle_agent.integrations.jiuwenswarm.extensions.slack import extension
-from belle_agent.integrations.jiuwenswarm.slack_channel import SlackChannel
+from belle_agent.integrations.jiuwenswarm.slack_gateway import SlackChannel
 
 
 @pytest.mark.asyncio

@@ -5,7 +5,6 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from belle_agent.admission.policy import selected_message_trigger
 from belle_agent.admission.state import AdmissionState as _AdmissionState
 from belle_agent.platforms.slack.actors import SLACK_USERS
 from belle_agent.platforms.slack.config import (
@@ -15,31 +14,9 @@ from belle_agent.platforms.slack.config import (
     KEY_APP_MESSAGES_FROM,
 )
 from belle_agent.platforms.slack.events import event_actor_id, event_anchor, event_chat_id, event_family
-from belle_agent.platforms.slack.file_transfer import event_entries
 
 # These subtypes contain new user content. Edits and unfurls must not restart a turn.
 _USER_CONTENT_SUBTYPES = frozenset({"file_share", "thread_broadcast"})
-
-
-def message_route(
-    triggers: Collection[str], event: Mapping[str, Any], text: str, *,
-    bot_user_id: str, leading_mention: bool, mentions_bot_id: bool,
-    ingesting: bool,
-) -> tuple[str, str]:
-    """Return a channel trigger or the reason an inbound message is ignored."""
-    if not triggers:
-        return "", "ingested:second-brain" if ingesting else "ignored:no-trigger-configured-for-channel"
-    if leading_mention:
-        return "", "ignored:leading-bot-mention-handled-as-app_mention"
-    trigger = selected_message_trigger(
-        triggers, text, reply_to_bot=is_reply_to_bot(event, bot_user_id),
-        has_file=bool(event_entries(event, "files")),
-    )
-    if trigger:
-        return trigger, ""
-    if ingesting:
-        return "", "ingested:second-brain"
-    return "", "ignored:bot-id-mention-not-a-trigger" if mentions_bot_id else "ignored:no-trigger-matched"
 
 
 def event_gate(event: Mapping[str, Any], bot_user_id: str) -> tuple[str, str, str]:
@@ -111,20 +88,6 @@ def non_user_content_outcome(
     if subtype and subtype not in _USER_CONTENT_SUBTYPES:
         return f"ignored:subtype-not-user-content ({subtype})"
     return None
-
-
-def app_messages_note(
-    event: Mapping[str, Any], *, mode: str, app_ids: Collection[str]
-) -> str:
-    """Log the app-message rule without recording message content."""
-    if mode == APP_MESSAGES_NONE or not (
-        event.get("bot_id") or event.get("bot_profile")
-    ):
-        return ""
-    app_id = str(event.get("app_id") or "").strip()
-    if mode == APP_MESSAGES_LISTED and app_id not in app_ids:
-        return ""
-    return f" app_messages={mode} app_id={app_id or '-'}"
 
 
 def event_identity(event: Mapping[str, Any], body: Mapping[str, Any]) -> str:

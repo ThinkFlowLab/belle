@@ -452,13 +452,11 @@ class SlackStreamState:
     def __init__(self) -> None:
         self.streams: dict[tuple[str, str, str], _SlackStream] = {}
         self.next_update_at: dict[str, float] = {}
-        self.recipients: dict[str, tuple[str, str]] = {}
         self.lock = asyncio.Lock()
 
     def clear(self) -> None:
         self.streams.clear()
         self.next_update_at.clear()
-        self.recipients.clear()
 
     async def wait_for_slot(self, channel_id: str, interval: float) -> None:
         while True:
@@ -469,33 +467,6 @@ class SlackStreamState:
                 return
             await asyncio.sleep(ready_at - now)
 
-    def remember_recipient(self, session_id: str, user_id: str, team_id: str, cap: int) -> None:
-        if not session_id or not user_id:
-            return
-        if len(self.recipients) >= cap:
-            for stale in list(self.recipients)[: len(self.recipients) - cap + 1]:
-                del self.recipients[stale]
-        self.recipients[session_id] = (user_id, team_id)
-
-    def recipient(self, session_id: str, metadata: dict[str, Any]) -> tuple[str, str]:
-        remembered = self.recipients.get(session_id)
-        if remembered is not None:
-            return remembered
-        user_id = str(metadata.get("slack_user_id") or "").strip()
-        team_id = str(metadata.get("slack_team_id") or "").strip()
-        if user_id and team_id:
-            return user_id, team_id
-        if session_id.startswith("slack_"):
-            parts = session_id.split("_", 4)
-            if len(parts) >= 3:
-                candidate = parts[1].strip()
-                if not team_id and candidate != "default":
-                    team_id = candidate
-            if len(parts) >= 4:
-                target = parts[3].strip()
-                if not user_id and target and "." not in target:
-                    user_id = target
-        return user_id, team_id
 
     def new_stream(
         self,
@@ -534,46 +505,6 @@ class SlackStreamState:
         stream = _SlackStream(surface=surface, channel_id=channel_id, thread_ts=thread_ts)
         self.streams[key] = stream
         return stream
-
-    async def close_stream(
-        self, key: tuple[str, str, str], channel_id: str, *, logger: logging.Logger, tag: str = CHANNEL_LOG_TAG
-    ) -> tuple[str, _SlackStreamingSurface | None]:
-        """Stop one preview and return its handle and native surface, if any."""
-        stream = self.streams.pop(key, None)
-        if stream is None or stream.session is None or stream.failed:
-            return "", None
-        try:
-            handle = await stream.session.stop()
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Slack streaming could not be closed: %s", exc)
-            return "", None
-        surface = stream.surface
-        if surface.failed:
-            logger.warning(
-                "%s streaming abandoned, %s: "
-                "channel=%s ts=%s edits=%d failed=%d reason=%s",
-                tag,
-                "the rest of the reply is posted separately"
-                if isinstance(surface, _SlackStreamingSurface)
-                else "reply posts fresh",
-                channel_id,
-                surface.opened_ts or "-",
-                surface.edits,
-                surface.edit_failures,
-                surface.error or "-",
-            )
-            if isinstance(surface, _SlackStreamingSurface):
-                return handle, surface
-            return "", None
-        logger.info(
-            "%s streaming closed: channel=%s ts=%s edits=%d failed=%d",
-            tag,
-            channel_id,
-            surface.opened_ts or handle or "-",
-            surface.edits,
-            surface.edit_failures,
-        )
-        return handle, surface if isinstance(surface, _SlackStreamingSurface) else None
 
 
 def cannot_stream(channel_id: str, thread_ts: str, user_id: str, team_id: str) -> str:
