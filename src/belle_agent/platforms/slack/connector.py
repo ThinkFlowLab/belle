@@ -137,6 +137,7 @@ from belle_agent.platforms.slack.lists import SlackListToolkit
 from belle_agent.platforms.slack.pins import SlackPinToolkit
 from belle_agent.platforms.slack.places import SlackPlaces
 from belle_agent.platforms.slack.post import POST_MESSAGE, SlackPostToolkit
+from belle_agent.platforms.slack.push import SlackPush
 from belle_agent.platforms.slack.reactions import ReactionMarks, SlackReactionToolkit
 from belle_agent.platforms.slack.rendering import SlackRenderer
 from belle_agent.platforms.slack.reply_delivery import SlackReplyDelivery
@@ -283,7 +284,7 @@ _EVENT_KINDS: Mapping[str, EventKind] = {
 
 class SlackPlatform(
     SlackConnectorCommands, SlackConnectorHome, SlackTurnSurfaces, SlackThreadStatus, SlackReplyDelivery, SlackDecisionObserver,
-    SlackPlaces,
+    SlackPlaces, SlackPush,
 ):
     """One Slack workspace, connected over Socket Mode."""
 
@@ -351,6 +352,7 @@ class SlackPlatform(
             client_factory=lambda _token: self._client, config_loader=lambda: self._settings
         )
         self._init_turn_surfaces()
+        self._init_push()
 
     # ── connection ───────────────────────────────────────────────────────
 

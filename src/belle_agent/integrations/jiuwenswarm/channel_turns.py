@@ -73,6 +73,8 @@ logger = logging.getLogger(__name__)
 RESUME_SOURCES = frozenset({"ask_user_interrupt", "confirm_interrupt", "permission_interrupt", "evolution_interrupt"})
 #: The question sources that ask for an approval, which JiuwenSwarm refuses on its reject option.
 APPROVAL_SOURCES = frozenset({"confirm_interrupt", "permission_interrupt", "evolution_interrupt"})
+#: Request metadata that names the request of this channel's turns that it belongs to: its events carry it back.
+REQUEST_ID_KEY = "belle_request_id"
 #: How many request ids each process remembers, to refuse a second run of one.
 MAX_SEEN_REQUESTS = 4096
 #: How long one catalog kind waits for the AgentServer. Below the host's wait for the whole catalog, so that a kind
@@ -211,7 +213,7 @@ class JiuwenSwarmTurns:
         session_id: Callable[[str], str] = str,
         subagent_tools: bool = True,
     ) -> None:
-        self._route = route
+        self._route_message = route
         self._channel = channel
         self._chat_key = chat_key
         self._user_key = user_key
@@ -224,6 +226,16 @@ class JiuwenSwarmTurns:
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         #: The requests that wait for one reply, such as a catalog, by request id.
         self._replies: dict[str, asyncio.Future[Message]] = {}
+    async def _route(self, msg: Message) -> None:
+        await self._route_message(msg)
+
+    def routed(self, msg: Message) -> bool:
+        """Whether an event answers a request of this channel's turns, such as a late event of a turn that ended.
+
+        The Gateway gives each event of a request that request's metadata, which names the request.
+        """
+        metadata = msg.metadata if isinstance(msg.metadata, Mapping) else {}
+        return bool(msg.id) and metadata.get(REQUEST_ID_KEY) == str(msg.id)
 
     def capabilities(self) -> BackendCapabilities:
         """What a turn here applies and reports."""
@@ -315,7 +327,7 @@ class JiuwenSwarmTurns:
             running.events.put_nowait(TurnEvent(EVENT_FAILED, text="The channel stopped before the turn ended."))
 
     def _message(self, request: TurnRequest, request_id: str, method: ReqMethod, params: dict[str, Any], *, stream: bool) -> Message:
-        metadata = dict(request.metadata)
+        metadata = {**request.metadata, REQUEST_ID_KEY: request_id}
         return Message(
             id=request_id,
             type="req",

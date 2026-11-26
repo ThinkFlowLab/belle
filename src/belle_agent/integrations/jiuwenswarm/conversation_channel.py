@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from jiuwenswarm.extensions.sdk.channel_runtime import BaseChannel, ChannelMetadata, RoutingTarget
-from jiuwenswarm.extensions.sdk.host_types import Message
+from jiuwenswarm.extensions.sdk.host_types import EventType, Message
 
 from belle_agent.backend import BackendError
 from belle_agent.config import BelleConfigError
@@ -85,8 +85,18 @@ class ConversationChannel(BaseChannel):
             self._stopped.set()
 
     async def send(self, msg: Message, *, routing_target: RoutingTarget | None = None) -> None:
-        if not self.turns.deliver(msg):
+        # A file goes out as it comes, in a turn or not: a turn of the host reports no file.
+        if msg.event_type == EventType.CHAT_FILE and await self.push(msg, routing_target):
+            return
+        if self.turns.deliver(msg):
+            return
+        if self.turns.routed(msg) or not await self.push(msg, routing_target):
             logger.debug("%s dropped an event of no running turn: id=%s type=%s", self.name, msg.id, msg.event_type)
+
+    async def push(self, msg: Message, routing_target: RoutingTarget | None) -> bool:
+        """Deliver an event that no turn of the host asked for, such as a scheduled run's result. Return whether
+        it was taken. A channel that cannot deliver one takes none."""
+        return False
 
     def get_metadata(self) -> ChannelMetadata:
         return ChannelMetadata(channel_id=self.name, source=self.name)

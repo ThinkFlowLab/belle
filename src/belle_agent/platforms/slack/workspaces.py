@@ -30,10 +30,12 @@ from typing import Any
 
 from belle_agent.config import BelleConfigError
 from belle_agent.platforms.base import OnInbound
-from belle_agent.platforms.installations import Installations
+from belle_agent.platforms.installations import Installations, InstallationUnknown
 from belle_agent.platforms.slack.config import normalize_slack_conf
 from belle_agent.platforms.slack.connector import _SECRETS, NAME, SlackPlatform
+from belle_agent.platforms.slack.delivery import SlackDeliveryError
 from belle_agent.platforms.slack.history_policy import KEY_WORKSPACES, METADATA_TEAM_KEY
+from belle_agent.platforms.slack.push import Push
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +90,42 @@ class SlackWorkspaces(Installations):
                     f"it is installed in workspace {member.team_id}, which {other.label} already serves."
                     " Two apps in one workspace would each answer the same message"
                 )
+
+    def _pushed_by(self, workspace: str) -> SlackPlatform:
+        """The connector of a push's workspace. A push that names none goes to the only workspace served.
+
+        Raise ``SlackDeliveryError`` that names what to set where no one workspace is the push's: choosing one would
+        post into a workspace the push may not belong to.
+        """
+        if not workspace and len(self.serving) == 1:
+            return next(iter(self.serving.values()))
+        if not workspace:
+            raise SlackDeliveryError(
+                f"the push names no Slack workspace, and {len(self.serving)} are served"
+                f" ({', '.join(self.serving) or 'none'}). Give its request the workspace in metadata"
+                f" {METADATA_TEAM_KEY} or a Slack session id slack_<team>_<channel>_..., or serve one workspace"
+            )
+        try:
+            return self._member(workspace)
+        except InstallationUnknown as exc:
+            raise SlackDeliveryError(f"the push names Slack workspace {workspace}, which is not served: {exc}") from exc
+
+    def push_workspace(self, workspace: str) -> str:
+        """The label of the workspace that a push of ``workspace`` goes to, as a push chooses it, or nothing."""
+        try:
+            member = self._pushed_by(workspace)
+        except SlackDeliveryError:
+            return ""
+        return next((label for label, served in self.serving.items() if served is member), "")
+
+    async def push_text(self, push: Push, delta: str, *, stepped: bool = False, workspace: str = "") -> None:
+        await self._pushed_by(workspace).push_text(push, delta, stepped=stepped)
+
+    async def push_final(self, push: Push, text: str, *, workspace: str = "") -> None:
+        await self._pushed_by(workspace).push_final(push, text)
+
+    async def push_files(self, push: Push, files: Any, *, workspace: str = "") -> None:
+        await self._pushed_by(workspace).push_files(push, files)
 
     @property
     def workspaces(self) -> frozenset[str]:

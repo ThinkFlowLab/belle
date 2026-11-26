@@ -41,6 +41,8 @@ from belle_agent.platforms.base import InboundMessage, PlatformUnreachable, crea
 from belle_agent.platforms.installations import InstallationUnknown
 from belle_agent.platforms.slack import connector
 from belle_agent.platforms.slack.socket_mode import SlackAppTokenRefused
+from belle_agent.platforms.slack.delivery import SlackDeliveryError
+from belle_agent.platforms.slack.push import Push
 from belle_agent.platforms.slack.workspaces import SlackWorkspaces
 from belle_agent.tools.host import APPROVE
 
@@ -117,6 +119,20 @@ async def test_each_workspace_has_a_connection_and_a_client_of_its_own(two):
 
     await world.host.stop()
     assert first.closed and second.closed
+
+
+async def test_a_push_goes_to_its_workspace_and_one_that_names_none_of_two_fails_saying_what_to_set(two):
+    world, first, second = await two()
+    platform = world.host.platform
+
+    await platform.push_final(Push(ROOM), "digest", workspace=SECOND_TEAM)
+    assert (_sent(first), _sent(second)) == ([], [(ROOM, "digest")])
+
+    with pytest.raises(SlackDeliveryError, match=r"the push names no Slack workspace, and 2 are served .*slack_team_id"):
+        await platform.push_final(Push(ROOM), "digest")
+    with pytest.raises(SlackDeliveryError, match="names Slack workspace T0NOBODY, which is not served"):
+        await platform.push_final(Push(ROOM), "digest", workspace="T0NOBODY")
+    assert _sent(first) == [] and len(_sent(second)) == 1
 
 
 async def test_place_checks_use_only_the_named_workspace(two):

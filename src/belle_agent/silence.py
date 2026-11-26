@@ -28,6 +28,15 @@ def is_no_reply_sentinel(content: str) -> bool:
     return bool(_NO_REPLY_RE.match(content or ""))
 
 
+def may_become_no_reply(text: str) -> bool:
+    """Whether more text could still make ``text`` a whole reply of the silence token.
+
+    It may hold back a little more than the matcher needs, never less: what it holds is only shown later.
+    """
+    core = re.sub(rf"[{_SENTINEL_CHARS}`\[\]\(\)\"'.!]", "", text).upper()
+    return (NO_REPLY_SENTINEL * (len(core) // len(NO_REPLY_SENTINEL) + 1)).startswith(core)
+
+
 def silence_is_unstored(metadata: Mapping[str, Any] | None) -> bool:
     """Check for an explicit unstored-silence request."""
     return (
