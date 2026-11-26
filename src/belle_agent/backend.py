@@ -380,6 +380,15 @@ class BackendCapabilities:
 
 
 @dataclass(frozen=True)
+class ExpertDetail:
+    """What a backend tells of one expert beside its name."""
+
+    description: str = ""
+    #: False while the connectors the expert needs are not ready.
+    ready: bool = True
+
+
+@dataclass(frozen=True)
 class Catalog:
     """What a backend can offer a turn, in the shapes the core already filters.
 
@@ -389,6 +398,8 @@ class Catalog:
     #: Entries as ``capability_catalog.usable_skills`` reads them.
     skills: tuple[Mapping[str, Any], ...] = ()
     experts: tuple[str, ...] = ()
+    #: What the backend tells of a listed expert, by name. An expert left out has no description and is ready.
+    expert_details: Mapping[str, "ExpertDetail"] = field(default_factory=dict)
     subagents: tuple[str, ...] = ()
     models: ConfiguredModels = field(default_factory=ConfiguredModels)
 

@@ -273,7 +273,7 @@ class SlackConnectorCommands(SlackCommandInteractions):
             return None, scoped, True
         if kind == CATALOG_EXPERTS:
             # A backend lists the experts a turn can run as. The command module reads an installed package.
-            return [{"id": name, "installed": True, "connection_state": "connected"} for name in catalog.experts], scoped, False
+            return command_grammar.installed_experts(catalog), scoped, False
         return list(getattr(catalog, kind)), scoped, False
 
     def _catalog_caveat(self, kind: str, scoped: Mapping[str, Any]) -> str:

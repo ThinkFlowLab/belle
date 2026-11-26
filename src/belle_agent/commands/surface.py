@@ -18,6 +18,7 @@ from belle_agent.commands.grammar import (
     Subcommand,
     catalog_caveat,
     experts_text,
+    installed_experts,
     narrowing_fields,
     resolve,
     run_models_command,
@@ -214,8 +215,7 @@ class CommandAnswers:
             return CATALOG_UNREAD.format(kind=kind), f"failed:{kind}-list-unavailable"
         scope = host.settled(at)
         if words == EXPERTS_LIST:
-            installed = [{"id": name, "installed": True, "connection_state": "connected"} for name in catalog.experts]
-            return experts_text(installed, scope.expert, escape=str, strong=_strong), "answered:experts-list"
+            return experts_text(installed_experts(catalog), scope.expert, escape=str, strong=_strong), "answered:experts-list"
         if words == SKILLS_LIST:
             skills = capability_catalog.usable_skills(catalog.skills, scope.skills_available, scope.skills_unavailable)
             text = skills_text(skills, scope.skills_required, escape=str, strong=_strong)

@@ -45,6 +45,7 @@ from belle_agent.backend import (
     BackendCapabilities,
     BackendError,
     Catalog,
+    ExpertDetail,
     PeekHistoryPart,
     Question,
     ToolHost,
@@ -138,6 +139,13 @@ def save_files(request: TurnRequest) -> list[dict[str, Any]]:
     return records
 
 
+def _described(description: Any) -> str:
+    """An expert's description: its text, or the English text of a translated one."""
+    if isinstance(description, Mapping):
+        description = description.get("en") or description.get("zh") or ""
+    return description if isinstance(description, str) else ""
+
+
 def _content(msg: Message) -> str:
     payload = msg.payload if isinstance(msg.payload, Mapping) else {}
     content = payload.get("content")
@@ -221,13 +229,16 @@ class JiuwenSwarmTurns:
     async def catalog(self) -> Catalog:
         """The models JiuwenSwarm's configuration names, and the skills, experts and subagents the AgentServer lists."""
         skills, experts, subagents = await asyncio.gather(*(self._listed(kind) for kind in CATALOG_REQUESTS))
+        # The host lists an expert by name. The AgentServer lists each template, installed or not.
+        installed = {
+            name: ExpertDetail(_described(item.get("displayDescription")), item.get("connection_state") == "connected")
+            for item in experts if isinstance(item, Mapping) and item.get("installed") is True
+            if (name := str(item.get("packageName") or item.get("id") or "").strip())
+        }
         return Catalog(
             skills=tuple(item for item in skills if isinstance(item, Mapping)),
-            # The host lists an expert by name. The AgentServer lists each template, installed or not.
-            experts=tuple(
-                name for item in experts if isinstance(item, Mapping) and item.get("installed") is True
-                if (name := str(item.get("packageName") or item.get("id") or "").strip())
-            ),
+            experts=tuple(installed),
+            expert_details=installed,
             subagents=tuple(item for item in subagents if isinstance(item, str)),
             models=self._models(),
         )

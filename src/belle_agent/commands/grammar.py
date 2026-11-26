@@ -14,7 +14,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapp
 from dataclasses import dataclass
 from typing import Any
 
-from belle_agent.backend import CATALOG_SKILLS, CATALOG_SUBAGENTS, BackendCapabilities, TurnScope
+from belle_agent.backend import CATALOG_SKILLS, CATALOG_SUBAGENTS, BackendCapabilities, Catalog, ExpertDetail, TurnScope
 from belle_agent.capability_catalog import gloss, skill_name
 from belle_agent.models import ConfiguredModels
 
@@ -186,6 +186,18 @@ def skills_text(skills: list[Mapping[str, Any]], required: Iterable[str] = (), *
         more = len(rest) - MAX_NAMED_SKILLS
         lines.append(f"Also: {named}" + (f", and {more} more." if more > 0 else "."))
     return "\n".join(lines)
+
+
+def installed_experts(catalog: Catalog) -> list[dict[str, Any]]:
+    """The experts of a catalog, as ``experts_text`` reads them."""
+    entries = []
+    for name in catalog.experts:
+        detail = catalog.expert_details.get(name, ExpertDetail())
+        entries.append({
+            "id": name, "installed": True, "displayDescription": detail.description,
+            "connection_state": "connected" if detail.ready else "disconnected",
+        })
+    return entries
 
 
 def experts_text(catalog: Iterable[Any], selected: str, *, escape: Markup, strong: Markup) -> str:

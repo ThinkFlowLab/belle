@@ -27,6 +27,7 @@ from belle_agent.backend import (
     TurnRequest,
     TurnScope,
 )
+from belle_agent.commands.grammar import experts_text, installed_experts
 from belle_agent.host import REFUSED_ANSWER
 from belle_agent.integrations.jiuwenswarm import channel_turns
 from belle_agent.integrations.jiuwenswarm.channel_turns import JiuwenSwarmTurns
@@ -344,7 +345,10 @@ def reply(request_id: str, payload: dict, *, ok: bool = True) -> Message:
 CATALOG_REPLIES = {
     ReqMethod.SKILLS_LIST: {"skills": [{"name": "notes", "installed": True}, "not-a-skill"]},
     ReqMethod.AGENT_TEMPLATES_LIST: {"templates": [
-        {"packageName": "helper", "installed": True}, {"id": "absent", "installed": False}, {"installed": True},
+        {"packageName": "helper", "installed": True, "connection_state": "connected",
+         "displayDescription": {"zh": "计划", "en": "Plans the work."}},
+        {"id": "drafter", "installed": True, "connection_state": "connecting"},
+        {"id": "absent", "installed": False}, {"installed": True},
     ]},
     ReqMethod.SUBAGENTS_LIST: {"subagents": ["researcher", {"name": "not-a-name"}]},
 }
@@ -370,7 +374,12 @@ async def test_the_catalog_lists_what_the_agent_server_answers() -> None:
     assert templates.params == {"filter": "local"}
     catalog = await reading
     assert catalog.skills == ({"name": "notes", "installed": True},)
-    assert (catalog.experts, catalog.subagents, catalog.models) == (("helper",), ("researcher",), ConfiguredModels(("deep",)))
+    assert (catalog.experts, catalog.subagents, catalog.models) == (
+        ("helper", "drafter"), ("researcher",), ConfiguredModels(("deep",)))
+    # The host's expert list says what each expert does, and which waits for its connectors.
+    listed = experts_text(installed_experts(catalog), "helper", escape=str, strong=str)
+    assert "  • `helper`: Plans the work" in listed
+    assert "  • `drafter` (connectors are not ready)" in listed
     # A reply settles its request once. A late copy belongs to no request.
     assert not turns.deliver(reply(gateway.routed[0].id, {}))
 
