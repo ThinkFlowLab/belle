@@ -149,6 +149,8 @@ from belle_agent.scopes import (
     KEY_MID_TURN,
     KEY_REPLY,
     KEY_SESSION,
+    KEY_SILENCE,
+    LEVEL_ALLOW,
     LEVEL_DENY,
     MID_TURN_CANCEL,
     MID_TURN_QUEUE,
@@ -160,6 +162,10 @@ from belle_agent.scopes import (
     SECTION_DELIVERY,
     SECTION_PERMISSIONS,
     SESSION_CHANNEL,
+    SILENCE_DEFAULT,
+    SILENCE_POST_TOOL,
+    SILENCE_SENTINEL_UNSTORED,
+    SILENCE_VALUES,
     PeopleDirectory,
     Scope,
     click_rule,
@@ -168,11 +174,20 @@ from belle_agent.scopes import (
     compose_section,
     register_channel,
     scope_enables_chat,
+    scoped_chats,
     strictest_tool_levels,
 )
 from belle_agent.second_brain.backend import SecondBrainBackend
 from belle_agent.second_brain.hosted import STATUS_FAILED, Ingests, SecondBrain, ingest_mark, second_brain_from_config
-from belle_agent.silence import REPLY_OPTIONAL_KEY, is_no_reply_sentinel, post_tool_instruction
+from belle_agent.silence import (
+    NO_REPLY_INSTRUCTION,
+    NO_REPLY_SENTINEL,
+    REPLY_OPTIONAL_KEY,
+    is_no_reply_sentinel,
+    looks_like_a_declined_reply,
+    may_become_no_reply,
+    post_tool_instruction,
+)
 from belle_agent.skills import command_help_instruction, packaged_skill_text, required_skills_instruction
 from belle_agent.tools.content import ContentToolkit, content_toolkit_from_config
 from belle_agent.tools.host import (
@@ -331,6 +346,8 @@ class _Turn:
     inbound: InboundMessage
     reply_optional: bool
     bound: BoundTurn
+    #: How the turn stays silent where its reply is optional: one of ``SILENCE_VALUES``.
+    silence: str = SILENCE_DEFAULT
     queued_at: float = field(default_factory=time.monotonic)
     started_at: float = 0.0
     status_id: str = field(default_factory=lambda: uuid4().hex)
@@ -360,6 +377,9 @@ class _Turn:
     end_mark: str = ""
     #: The tool events held back from a platform whose card waits for a post: see ``ShowsTurns``.
     unshown: list[TurnEvent] = field(default_factory=list)
+    #: The text of the model call being written, held back while it could still be the silence token. ``None`` once it
+    #: cannot be.
+    unsure: str | None = ""
     subagents: dict[str, _SubagentWork] = field(default_factory=dict)
     #: Latest turn-cumulative token totals from ``EVENT_USAGE``, when the backend reports them.
     tokens_in: int | None = None
@@ -430,6 +450,14 @@ def _delivers_by_tool(turn: _Turn) -> bool:
     return turn.session_run is not None and turn.session_run.delivery != "post_final"
 
 
+def _withholds(turn: _Turn) -> bool:
+    """Whether the turn's final reaches no reader: its reply is optional and it speaks through the posting tool.
+
+    Under a ``sentinel`` silence the final is posted unless it is the silence token, as a reply that is owed.
+    """
+    return turn.reply_optional and turn.silence == SILENCE_POST_TOOL
+
+
 def _answered_here(turn: _Turn) -> bool:
     """Whether the posting tool put a message in the conversation this turn's answer goes to.
 
@@ -437,6 +465,12 @@ def _answered_here(turn: _Turn) -> bool:
     inside the reply thread rather than its root.
     """
     return any(record["conversation"] == turn.inbound.conversation for record in turn.bound.posted)
+
+
+def _silence(delivery: Mapping[str, Any], reply_optional: bool) -> str:
+    """How a turn stays silent: what ``delivery.silence`` names where the reply is optional."""
+    silence = delivery.get(KEY_SILENCE)
+    return silence if reply_optional and silence in SILENCE_VALUES else SILENCE_DEFAULT
 
 
 def _reply_thread(inbound: InboundMessage) -> str:
@@ -681,6 +715,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
                 self._tools.serve("", [self.schedule_toolkit, self.session_toolkit])
         for hosted in self._hosted.values():
             hosted.shown = self._settle_shown(hosted.platform, self._capabilities)
+        self._warn_where_silence_needs_the_posting_tool()
         if self._second_brain is not None:
             # One corpus serves every platform: a platform that names its public conversations gives ``public`` a meaning.
             public_known = any(hosted.platform.public_chat_types for hosted in self._hosted.values())
@@ -1254,10 +1289,13 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         skills = agent.get("skills")
         skills = skills if isinstance(skills, Mapping) else {}
         additions = [str(delivery["prompt"])] if delivery.get("prompt") else []
-        if reply_optional:
+        silence = _silence(delivery, reply_optional)
+        if reply_optional and silence == SILENCE_POST_TOOL:
             assert self._capabilities is not None
             posting_tool = self._hosted[inbound.platform].platform.posting_tool
             additions.append(post_tool_instruction(self._capabilities.tool_name(posting_tool)))
+        elif reply_optional:
+            additions.append(NO_REPLY_INSTRUCTION)
         if self._second_brain is not None and self._second_brain.available:
             additions.append(self._second_brain.instructions)
         # What the scopes require, then what a person's command requires of this one turn.
@@ -1282,7 +1320,8 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             model=str(agent.get("model_name") or "").strip()
             or self._hosted[inbound.platform].model_choices.get((inbound.workspace, inbound.conversation), ""),
             system_additions=tuple(additions),
-            withhold_final=reply_optional,
+            withhold_final=reply_optional and silence == SILENCE_POST_TOOL,
+            silence_unstored=reply_optional and silence == SILENCE_SENTINEL_UNSTORED,
         )
 
     async def _admit(self, inbound: InboundMessage) -> str:
@@ -1419,6 +1458,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             request=request,
             inbound=inbound,
             reply_optional=reply_optional,
+            silence=_silence(delivery, reply_optional),
             bound=BoundTurn(
                 request_id=request.request_id,
                 metadata=metadata,
@@ -2337,7 +2377,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
                 return OUTCOME_FAILED
             return OUTCOME_POSTED_BY_TOOL if turn.bound.delivered else OUTCOME_STORED_FINAL
         if terminal.kind == EVENT_FAILED:
-            if not turn.reply_optional and terminal.text.strip():
+            if not _withholds(turn) and terminal.text.strip():
                 # A reply still on screen is taken down before the reader is told why none follows.
                 await self._conclude(turn, MARK_FAILED)
                 if turn.session_run is not None:
@@ -2355,10 +2395,14 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
                 return unanswered
             await self._post_scheduled(turn, final)
             return OUTCOME_POSTED_FINAL
-        if turn.reply_optional:
-            # Under an optional reply the posting tool is the only way to speak.
-            return unanswered
         final = terminal.text.strip()
+        if turn.reply_optional and (turn.silence == SILENCE_POST_TOOL or not final or is_no_reply_sentinel(final)):
+            # Under an optional reply the posting tool is the only way to speak, or the silence token keeps quiet.
+            return unanswered
+        if turn.reply_optional and looks_like_a_declined_reply(final):
+            # Posted in full: only the token itself is silence. The log shows a model that misspells it.
+            logger.warning("%s near miss of %s, the reply is posted in full: conversation=%s reply=%r",
+                           turn.inbound.platform, NO_REPLY_SENTINEL, turn.conversation, final)
         if not final and turn.bound.delivered:
             # Failing the message would invite a retry, and with it a second post elsewhere.
             logger.warning(
@@ -2414,7 +2458,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         hosted = self._hosted[turn.inbound.platform]
         begin = getattr(hosted.platform, "begin", None)
         # An optional reply is posted only through a tool, whose call brings up the card; see ``ShowsTurns.begin``.
-        if begin is None or not hosted.shown or turn.reply_optional or turn.event is not None or turn.session_run is not None:
+        if begin is None or not hosted.shown or _withholds(turn) or turn.event is not None or turn.session_run is not None:
             return
         try:
             await begin(turn.inbound)
@@ -2435,11 +2479,23 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             return
         # A reply is shown as it is written only while its final is what will be posted. Under an optional
         # reply the final is withheld, and it is withheld too once the posting tool has posted in this conversation.
-        if event.kind == EVENT_TEXT_DELTA and (turn.reply_optional or _answered_here(turn)):
+        if event.kind == EVENT_TEXT_DELTA and (_withholds(turn) or _answered_here(turn)):
             return
         events = [event]
+        if turn.reply_optional and not _withholds(turn):
+            # Under a sentinel silence, text that could still be the silence token is shown only once it cannot be.
+            if event.kind == EVENT_STEP and not event.data.get("continues"):
+                # The text before a new model call is no final, and so shown, unless it is the token itself.
+                if turn.unsure and not is_no_reply_sentinel(turn.unsure):
+                    events.insert(0, TurnEvent(EVENT_TEXT_DELTA, text=turn.unsure))
+                turn.unsure = ""
+            elif event.kind == EVENT_TEXT_DELTA and turn.unsure is not None:
+                turn.unsure += event.text
+                if may_become_no_reply(turn.unsure):
+                    return
+                events, turn.unsure = [replace(event, text=turn.unsure)], None
         if (
-            event.kind in (EVENT_TOOL_CALLED, EVENT_TOOL_RESULT) and turn.reply_optional
+            event.kind in (EVENT_TOOL_CALLED, EVENT_TOOL_RESULT) and _withholds(turn)
             and affordances(hosted.platform, workspace=turn.inbound.workspace).cards_wait_for_a_post
         ):
             # A turn that may stay silent shows its card only once it has posted here, with every tool event so far.
@@ -2807,6 +2863,55 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
 
     # ── startup checks ───────────────────────────────────────────────────
 
+    def _scoped_places(self, name: str, sections: Sequence[str]) -> list[tuple[str, str | None, str]]:
+        """Each place of a platform that scopes set apart: ``(chat, chat type, how a log names it)``.
+
+        A chat that no scope names counts once, and each chat, once more for each chat type that a scope names, as
+        a scope of a chat type applies to the chats of that type.
+        """
+        chat_types = sorted({
+            kind for scope in self._scopes if scope.match.channel in (None, name) and scope.match.chat_type
+            for kind in scope.match.chat_type
+        })
+        places = []
+        for chat in ("", *scoped_chats(self._scopes, channel=name, sections=sections)):
+            where = f"conversation {chat}" if chat else f"each {name} conversation that no scope names"
+            for chat_type in (None, *chat_types):
+                places.append((chat, chat_type, f"{where}, of chat type {chat_type}," if chat_type else where))
+        return places
+
+    def _warn_where_silence_needs_the_posting_tool(self) -> None:
+        """Say what follows where a turn may stay silent and speaks only through the posting tool.
+
+        Such a turn cannot answer where a scope narrows that tool, and its silence then looks like one it chose.
+        """
+        for name, hosted in self._hosted.items():
+            tool = hosted.platform.posting_tool
+            rooms = []
+            for chat, chat_type, where in self._scoped_places(name, (SECTION_DELIVERY, SECTION_PERMISSIONS)):
+                delivery = compose_section(
+                    self._scopes, channel=name, chat=chat or None, chat_type=chat_type, section=SECTION_DELIVERY,
+                )
+                if delivery.get(KEY_REPLY) != REPLY_OPTIONAL or _silence(delivery, True) != SILENCE_POST_TOOL:
+                    continue
+                rooms.append(where)
+                level = strictest_tool_levels(self._scopes, channel=name, chat=chat or None).get(tool, LEVEL_ALLOW)
+                if level != LEVEL_ALLOW:
+                    logger.warning(
+                        "%s: in %s, delivery.reply is optional and a turn speaks only through %s, and a scope sets"
+                        " permissions.tools.%s=%s there. A turn there cannot answer, and that silence looks the same"
+                        " as one it chose. Allow %s there, or set delivery.silence: sentinel",
+                        name, where, tool, tool, level, tool,
+                    )
+            if rooms:
+                logger.warning(
+                    "%s: in %s, delivery.reply is optional and a turn speaks only through %s. A call that names no"
+                    " thread posts at the top level of the conversation: the platform's thread setting does not"
+                    " choose a thread."
+                    " Set delivery.silence: sentinel where the final, posted as usual, must answer",
+                    name, "; ".join(rooms), tool,
+                )
+
     def _warn_about_unapplied_settings(self, capabilities: BackendCapabilities) -> None:
         """Name each scoped setting this backend does not apply."""
         reported: set[tuple[str, str]] = set()
@@ -2874,6 +2979,8 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             delivery = scope.section(SECTION_DELIVERY)
             if "prompt" in delivery or delivery.get(KEY_REPLY) == REPLY_OPTIONAL:
                 need(f"{SECTION_DELIVERY}.{'prompt' if 'prompt' in delivery else KEY_REPLY}", "system_additions")
+            if delivery.get(KEY_SILENCE) == SILENCE_SENTINEL_UNSTORED:
+                need(f"{SECTION_DELIVERY}.{KEY_SILENCE}={SILENCE_SENTINEL_UNSTORED}", "silence_unstored")
             if delivery.get(KEY_MID_TURN) == MID_TURN_CANCEL and OP_CANCEL not in capabilities.operations:
                 report(f"{SECTION_DELIVERY}.{KEY_MID_TURN}={MID_TURN_CANCEL}", f"the {OP_CANCEL} operation")
             if scope.section(SECTION_PERMISSIONS):

@@ -646,6 +646,73 @@ async def test_the_host_starts_the_card_of_a_turn_owed_a_reply_and_its_stop_stop
     assert world.platform.web.screen == {}
 
 
+SENTINEL_SILENCE = """
+scopes:
+  - match: {channel: slack}
+    delivery: {mode: [all], reply: optional, silence: sentinel}
+"""
+
+
+async def test_a_turn_under_a_sentinel_silence_is_shown_as_a_turn_owed_a_reply(build_world, clock):
+    # Its final is posted unless it is the silence token, so its card and its stop come as for any reply.
+    world = await build_world(CARD + SENTINEL_SILENCE)
+    world.kit.play(ScriptedTurn(final="worth saying", hold_before_final=True))
+    await world.platform.app.deliver(_message("think about it"))
+    await world.kit.holding()
+    await clock.advance(5)
+    assert len(_stop_only(world.platform.web)) == 1
+    world.kit.release()
+    await world.host.idle()
+    assert world.outcomes() == [OUTCOME_POSTED_FINAL]
+
+
+async def test_a_turn_under_a_sentinel_silence_that_fails_says_why(build_world):
+    world = await build_world(SENTINEL_SILENCE)
+    world.kit.play(ScriptedTurn(error="the model is down"))
+    await world.platform.app.deliver(_message("think about it"))
+    await world.host.idle()
+    assert world.outcomes() == [OUTCOME_FAILED]
+    assert any("the model is down" in text for text in world.platform.web.shown(ROOM))
+
+
+@pytest.mark.parametrize("final", ["NO_REPLY\n", "`NO_REPLY`."])
+async def test_a_silence_token_written_in_pieces_opens_no_stream(build_world, final):
+    world = await build_world(STREAMING + SENTINEL_SILENCE)
+    world.kit.play(ScriptedTurn(final=final))
+    await world.platform.app.deliver(_message("think about it"))
+    await world.host.idle()
+    assert world.outcomes() == [OUTCOME_WITHHELD]
+    # Nothing was shown as it was written: no stream, no message, no edit.
+    assert _methods(world.platform.web) == []
+
+
+async def test_text_that_starts_as_the_silence_token_could_is_streamed_once_it_cannot_be(build_world):
+    world = await build_world(STREAMING + SENTINEL_SILENCE)
+    world.kit.play(ScriptedTurn(final="NO_REPLY needed.\nHere is why.\n"))
+    await world.platform.app.deliver(_message("think about it"))
+    await world.host.idle()
+    assert world.outcomes() == [OUTCOME_POSTED_FINAL]
+    assert "NO_REPLY needed.\nHere is why." in "".join(world.platform.web.shown(ROOM))
+
+
+async def test_text_held_as_a_possible_silence_token_is_shown_when_a_new_model_call_starts(build_world):
+    world = await build_world(STREAMING + SENTINEL_SILENCE)
+    world.kit.play(ScriptedTurn(narration="No\n", final="It is noon.\n", calls=(("react_to_message", {"emoji": "eyes"}),)))
+    await world.platform.app.deliver(_message("what time is it"))
+    await world.host.idle()
+    assert world.platform.web.payload("chat_startStream")["chunks"] == [{"type": "markdown_text", "text": "No\n"}]
+    assert world.outcomes() == [OUTCOME_POSTED_FINAL]
+
+
+async def test_a_near_miss_of_the_silence_token_is_posted_in_full_and_logged(build_world, caplog):
+    world = await build_world(SENTINEL_SILENCE)
+    world.kit.play(ScriptedTurn(final="(no reply)"))
+    await world.platform.app.deliver(_message("think about it"))
+    await world.host.idle()
+    assert world.outcomes() == [OUTCOME_POSTED_FINAL]
+    assert "near miss of NO_REPLY" in caplog.text
+
+
 async def test_the_host_starts_no_card_for_a_turn_whose_reply_is_optional(build_world, clock):
     world = await build_world(CARD + SILENCE_ALLOWED)
     world.kit.play(ScriptedTurn(final="", hold_before_final=True))
@@ -1087,3 +1154,18 @@ async def test_slack_and_shared_cleanup_cancel_cards_waiting_for_their_delay(con
     assert timer.cancelled()
     assert not cards.cards and not platform._activity_records
     assert not transport.calls and not _cards(web)
+
+
+CHAT_TYPE_RULES = """
+scopes:
+  - match: {channel: slack, chat_type: [group]}
+    delivery: {mode: [url], reply: optional}
+"""
+GROUP_PLACE = "each slack conversation that no scope names, of chat type group,"
+
+
+async def test_the_silence_warning_counts_the_scopes_of_a_chat_type(build_world, caplog):
+    with caplog.at_level(logging.INFO, logger="belle_agent.host"):
+        await build_world(CHAT_TYPE_RULES)
+    assert any("delivery.reply is optional" in record.getMessage() and GROUP_PLACE in record.getMessage()
+               for record in caplog.records)

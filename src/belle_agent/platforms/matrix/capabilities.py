@@ -15,7 +15,7 @@ MATRIX_CAPABILITIES = ChannelCapabilities(
     channel=NAME,
     axes=frozenset({"channel", "chat", "chat_type", "user", "workspace"}),
     sections={
-        "delivery": frozenset({"mode", "prompt", "mid_turn", "session", "reply", "events"}),
+        "delivery": frozenset({"mode", "prompt", "mid_turn", "session", "reply", "silence", "events"}),
         "agent": frozenset({"model_name", "expert", "subagents", "skills"}),
         "permissions": None,
         # Who may answer a question with a vote on its poll, and stop a turn or remove a waiting message with ⏹️.
@@ -28,6 +28,7 @@ MATRIX_CAPABILITIES = ChannelCapabilities(
     axis_restrictions={
         "delivery.session": PER_CONVERSATION,
         "delivery.reply": PER_CONVERSATION,
+        "delivery.silence": PER_CONVERSATION,
         "delivery.events": PER_CONVERSATION,
     },
 )

@@ -291,6 +291,7 @@ Slack uses `channel` for a public channel, `group` for a private channel, `im` f
 | `mid_turn` | `queue` waits and starts a separate turn. `cancel` stops the running turn. `steer` joins its next model call. On a backend that cannot steer, `steer` waits as `queue` does. Default: `queue`. |
 | `session` | `thread` gives each thread its own session. `channel` shares one session across the room. Default: `thread`. DMs already use one session per person. |
 | `reply` | `required` delivers a reply. `optional` lets the turn stay silent, in the form `platforms.slack.optional_reply_mode` sets. Default: `required`. DMs always require a reply. |
+| `silence` | With Belle's launcher, how a turn whose `reply` is `optional` stays silent: `post_tool`, `sentinel` or `sentinel_unstored`. See [Let a turn stay silent](../scopes.md#let-a-turn-stay-silent). The JiuwenSwarm channel reads `platforms.slack.optional_reply_mode` instead. |
 | `events` | Mapping from Slack event families to `off`, `context`, or `turn`. See [Event rules](#event-rules). |
 
 `mention` is not implicit in `mode`. For example, `mode: [url]` ignores a plain mention without a link. A URL trigger receives the link in the message without opening the page. Ask the agent to open it in `prompt` or `prompt_append` if analysis needs the page contents.

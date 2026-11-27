@@ -60,7 +60,7 @@ setting:
 | `decision` | `models.decision.entries` |
 | `second_brain.ingest.summarizer.api_base`, `.api_key`, `.client_provider` | `models.summarizer.entries` |
 
-See [Conversation scopes](scopes.md) for matching and composition.
+See [Conversation scopes](scopes.md) for matching and composition. Where `delivery.reply` is `optional`, `delivery.silence` (`post_tool`, `sentinel` or `sentinel_unstored`) says how the turn stays silent: see [Let a turn stay silent](scopes.md#let-a-turn-stay-silent).
 
 ### Switch a harness between its integration and ACP
 

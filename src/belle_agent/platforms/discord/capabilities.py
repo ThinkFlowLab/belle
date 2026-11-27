@@ -35,7 +35,7 @@ DISCORD_CAPABILITIES = ChannelCapabilities(
     # Named bots qualify the guild or ``direct`` marker with their installation name.
     axes=frozenset({"channel", "chat", "chat_type", "user", "workspace"}),
     sections={
-        "delivery": frozenset({"mode", "prompt", "mid_turn", "session", "reply", "events"}),
+        "delivery": frozenset({"mode", "prompt", "mid_turn", "session", "reply", "silence", "events"}),
         "agent": frozenset({"model_name", "expert", "subagents", "skills"}),
         "permissions": None,
         "clicks": frozenset({"approve", "stop", "queue_drop"}),
@@ -47,6 +47,7 @@ DISCORD_CAPABILITIES = ChannelCapabilities(
     axis_restrictions={
         "delivery.session": PER_CONVERSATION,
         "delivery.reply": PER_CONVERSATION,
+        "delivery.silence": PER_CONVERSATION,
         "delivery.events": PER_CONVERSATION,
     },
 )

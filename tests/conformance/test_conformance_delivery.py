@@ -1,6 +1,7 @@
 """How a turn reaches its readers, and when it stays silent. Every backend must pass."""
 
 import json
+import logging
 
 import pytest
 from conformance_kit import WORKSPACE, ModelTurn
@@ -146,3 +147,46 @@ async def test_a_reaction_lands_on_the_source_message_and_posts_nothing(build_wo
         ("reaction", message.message_id, "eyes")
     ]
     assert world.outcomes() == [OUTCOME_WITHHELD]
+
+
+SENTINEL_IN_C1 = """
+scopes:
+  - match: {channel: loopback, chat: C1}
+    delivery: {mode: [all], reply: optional, silence: SILENCE}
+"""
+
+
+@pytest.mark.parametrize("silence", ["sentinel", "sentinel_unstored"])
+async def test_under_a_sentinel_silence_the_final_is_posted_unless_it_is_the_token(build_world, silence):
+    world = await build_world(SENTINEL_IN_C1.replace("SILENCE", silence))
+    world.kit.play(ModelTurn(final="NO_REPLY"))
+    await world.send(world.message("just talking", thread="root"))
+
+    assert world.platform.log == []
+    assert world.outcomes() == [OUTCOME_WITHHELD]
+    scope = world.requests[0].scope
+    assert (scope.withhold_final, scope.silence_unstored) == (False, silence == "sentinel_unstored")
+    assert any("NO_REPLY" in addition for addition in scope.system_additions)
+
+    world.kit.play(ModelTurn(final="worth saying"))
+    await world.send(world.message("a question", thread="root"))
+
+    assert [post.text for post in world.posts("C1")] == ["worth saying"]
+    assert world.outcomes() == [OUTCOME_WITHHELD, OUTCOME_POSTED_FINAL]
+
+
+async def test_the_start_says_where_a_silent_turn_cannot_post_and_where_a_post_that_names_no_thread_goes(build_world, caplog):
+    narrowed = OPTIONAL_REPLY_IN_C1 + """  - match: {channel: loopback, chat: C1}
+    permissions: {tools: {post_message: deny}}
+  - match: {channel: loopback, chat: C2}
+    delivery: {reply: optional, silence: sentinel}
+"""
+    with caplog.at_level(logging.WARNING, logger="belle_agent.host"):
+        await build_world(narrowed)
+
+    said = [record.getMessage() for record in caplog.records if "delivery.reply is optional" in record.getMessage()]
+    assert any("conversation C1" in line and "permissions.tools.post_message=deny" in line for line in said)
+    assert any("names no thread posts at the top level of the conversation" in line and "conversation C1" in line
+               for line in said)
+    # A sentinel silence posts its final as usual: nothing is said of C2.
+    assert not any("C2" in line for line in said)

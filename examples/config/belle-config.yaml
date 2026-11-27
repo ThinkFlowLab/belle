@@ -339,6 +339,7 @@ scopes:
   delivery:
     mode: [+all]
     reply: optional
+    silence: post_tool  # post_tool, sentinel or sentinel_unstored: how a turn that may stay silent does
 - match:
     channel: mattermost
   agent:
@@ -366,6 +367,7 @@ scopes:
   delivery:
     mode: [+all]
     reply: optional
+    silence: post_tool
 - match:
     channel: matrix
   agent:
@@ -393,6 +395,7 @@ scopes:
   delivery:
     mode: [+all]
     reply: optional
+    silence: post_tool
 - match:
     channel: discord
   agent:
@@ -419,6 +422,7 @@ scopes:
   delivery:
     mode: [+all]
     reply: optional
+    silence: post_tool
 
 people: {}
 roles: {}

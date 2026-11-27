@@ -24,6 +24,7 @@ from belle_agent.scopes import (
     ScopeMatch,
 )
 from belle_agent.scopes.capabilities import ValueValidator
+from belle_agent.scopes.schema import PER_CONVERSATION
 
 # Slack treats im and mpim as direct messages. Channel and group are rooms.
 _DM_CHAT_TYPES: "frozenset[str]" = frozenset({"im", "mpim"})
@@ -158,7 +159,7 @@ def slack_capabilities(*, check_model_name: ValueValidator | None = None) -> Cha
         axes=frozenset({"channel", "chat", "chat_type", "user", "workspace"}),
         sections={
             "delivery": frozenset(
-                {"mode", "prompt", "mid_turn", "session", "reply", KEY_EVENTS}
+                {"mode", "prompt", "mid_turn", "session", "reply", "silence", KEY_EVENTS}
             ),
             "agent": frozenset(
                 {
@@ -206,6 +207,7 @@ def slack_capabilities(*, check_model_name: ValueValidator | None = None) -> Cha
                     " of that kind then says the same thing about itself"
                 ),
             ),
+            "delivery.silence": PER_CONVERSATION,
             "delivery.reply": AxisRestriction.only_on(
                 AXIS_CHANNEL,
                 AXIS_CHAT,

@@ -275,7 +275,7 @@ class JiuwenSwarmTurns:
             # its own from Belle's scopes, where its permission engine is on.
             scope_fields=frozenset({
                 "skills_available", "skills_unavailable", "skills_required", "expert",
-                "subagents_available", "subagent_required", "model", "system_additions", "withhold_final",
+                "subagents_available", "subagent_required", "model", "system_additions", "withhold_final", "silence_unstored",
             }),
             reports=frozenset({EVENT_TEXT_DELTA, EVENT_STEP, EVENT_TOOL_CALLED, EVENT_TOOL_RESULT,
                                EVENT_SUBAGENT_UPDATE, EVENT_REASONING, EVENT_TODO, EVENT_COMPACTION}),
@@ -390,7 +390,8 @@ class JiuwenSwarmTurns:
             params["files"] = attachment_params(saved)
             params["media_items"] = saved
         message = self._message(request, request.request_id, ReqMethod.CHAT_SEND, params, stream=True)
-        if request.scope.withhold_final:
+        if request.scope.withhold_final or request.scope.silence_unstored:
+            # The AgentServer keeps a silent final out of the session's history.
             message.metadata[REPLY_OPTIONAL_KEY] = True
             message.metadata[SILENCE_UNSTORED_KEY] = True
         return message

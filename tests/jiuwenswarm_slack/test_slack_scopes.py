@@ -116,7 +116,7 @@ def test_slack_declares_exactly_the_settings_the_carrier_holds():
     # delivery settings and puts agent settings on requests.
     declared = channel_capabilities("slack")
     assert declared.keys_for("delivery") == frozenset(
-        {"mode", "prompt", "mid_turn", "session", "reply", "events"}
+        {"mode", "prompt", "mid_turn", "session", "reply", "silence", "events"}
     )
     assert declared.keys_for("agent") == frozenset(
         {"model_name", "expert", "subagents", "skills"}

@@ -26,6 +26,22 @@ scopes:
 
 Quote conversation, workspace, and user IDs. For Slack, `chat_type` accepts `channel`, `group`, `im`, and `mpim`. Belle does not start with a `chat_type` that the connector does not have.
 
+## Let a turn stay silent
+
+`delivery.reply: optional` lets a turn stay silent in a conversation that is
+not a direct message. `delivery.silence` says how:
+
+| `silence` | What the turn does |
+| --- | --- |
+| `post_tool` (default) | Belle withholds the final. The turn reaches readers only through the platform's posting tool, such as `post_message`. |
+| `sentinel` | Belle posts the final, unless it is the silence token `NO_REPLY` alone. The turn is told the token. It is shown as a turn owed a reply, as it is written and on its card, and a failure is told. |
+| `sentinel_unstored` | As `sentinel`. A backend that can keeps a silent final out of the conversation's history: JiuwenSwarm does. Belle names at start a backend that cannot. |
+
+Set `reply` and `silence` on a conversation or a kind of conversation, not on
+a sender. Belle warns at start where a `post_tool` turn cannot post, because
+a scope narrows the posting tool there, and that each of its posts must name
+the conversation or the thread.
+
 ## Match requests
 
 A `match` can use these keys:

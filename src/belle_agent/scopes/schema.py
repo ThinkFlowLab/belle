@@ -102,11 +102,26 @@ REPLY_VALUES: tuple[str, ...] = (REPLY_REQUIRED, REPLY_OPTIONAL)
 
 REPLY_DEFAULT = REPLY_REQUIRED
 
+#: How a turn whose reply is optional stays silent.
+KEY_SILENCE = "silence"
+
+#: The final reaches nobody, and the turn speaks only through the platform's posting tool.
+SILENCE_POST_TOOL = "post_tool"
+#: The final is posted unless it is the silence token, ``NO_REPLY``.
+SILENCE_SENTINEL = "sentinel"
+#: As ``sentinel``, and a backend that can keeps a silent final out of the conversation's history.
+SILENCE_SENTINEL_UNSTORED = "sentinel_unstored"
+
+SILENCE_VALUES: tuple[str, ...] = (SILENCE_POST_TOOL, SILENCE_SENTINEL, SILENCE_SENTINEL_UNSTORED)
+
+SILENCE_DEFAULT = SILENCE_POST_TOOL
+
 _DELIVERY_VOCABULARIES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         KEY_MID_TURN: MID_TURN_VALUES,
         KEY_SESSION: SESSION_VALUES,
         KEY_REPLY: REPLY_VALUES,
+        KEY_SILENCE: SILENCE_VALUES,
     }
 )
 

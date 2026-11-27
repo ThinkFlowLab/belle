@@ -93,6 +93,13 @@ def test_a_scope_model_comes_before_the_default_and_an_empty_expert_clears_one()
     assert SILENCE_UNSTORED_KEY not in turns.request_message(request()).metadata
 
 
+def test_an_unstored_silence_keeps_a_silent_final_out_of_the_session() -> None:
+    turns = JiuwenSwarmTurns(Gateway().route, **TURN_KEYS)
+    metadata = turns.request_message(request(scope=TurnScope(silence_unstored=True))).metadata
+    assert metadata[REPLY_OPTIONAL_KEY] is metadata[SILENCE_UNSTORED_KEY] is True
+    assert "silence_unstored" in turns.capabilities().scope_fields
+
+
 def test_files_are_saved_where_the_agent_server_reads_uploads(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(channel_turns, "get_agent_sessions_dir", lambda: tmp_path)
     files = ({"uri": "data:text/plain;base64,aGk=", "name": "../note.txt"},)

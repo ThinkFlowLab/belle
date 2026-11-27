@@ -107,7 +107,8 @@ report.
 The host decides what is shown from its delivery rules:
 
 - A reply is shown as it is written only while its final is what will be
-  posted. Under `delivery.reply: optional` the final is withheld, so no
+  posted. Under `delivery.reply: optional` the final is withheld, or with
+  `delivery.silence: sentinel` posted only when it is not `NO_REPLY`, so no
   delta is handed over. The host knows this when the first delta arrives,
   because whether a reply is owed is settled when the message is admitted.
 - Once the posting tool has posted, no further delta is handed over, and
