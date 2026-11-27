@@ -12,6 +12,8 @@ import logging
 from types import SimpleNamespace
 
 import pytest
+from dataclasses import replace
+from datetime import UTC, datetime
 import pytest_asyncio
 from conformance_kit import ModelTurn, as_file, scripted_second_brain, worlds
 from scripted_backend import ScriptedBackend
@@ -21,6 +23,7 @@ from slack_transport import APP_TOKEN, BOT_ID, BOT_TOKEN, BOT_USER, TEAM, FakeSl
 from belle_agent.backend import APPROVAL, Answer, Question
 from belle_agent.click_notices import ANSWER_REFUSED_NOTICE, ANSWER_UNDELIVERED_NOTICE, WITHDRAWN_QUESTION_NOTE
 from belle_agent.config import BelleConfigError, load_config
+from belle_agent.second_brain.hosted import SecondBrain
 from belle_agent.host import OUTCOME_INTERRUPTED, OUTCOME_POSTED_BY_TOOL, OUTCOME_POSTED_FINAL
 from belle_agent.platforms.base import (
     MARK_DONE,
@@ -807,6 +810,27 @@ async def test_public_in_the_ingest_channels_selects_the_public_channels_of_the_
     assert _reactions(world.platform.web) == [(sign, shared.message_id, name) for sign, name in marks]
     private = {"type": "message", "channel": "G0PRIVATE1", "channel_type": "group", "user": ASKER, "text": "see https://example.test/doc", "ts": TS}
     assert await world.platform.app.deliver(private) == "ignored:no-trigger-matched"
+
+
+async def test_an_ingested_document_records_when_and_where_its_message_was_posted(build_world, tmp_path, monkeypatch):
+    seen = []
+
+    async def ingest(brain, text, files, meta):
+        seen.append(dict(meta))
+        return [{"status": "ingested", "doc_id": "d1"}]
+
+    monkeypatch.setattr(SecondBrain, "ingest", ingest)
+    world = await build_world(
+        f"second_brain: {{enabled: true, corpus_dir: {tmp_path / 'corpus'}, ingest: {{channels: [public]}}}}\n",
+        second_brain=scripted_second_brain(),
+    )
+    shared = replace(world.message("see this", conversation=ROOM, files=(as_file("kite-bridle.md"),)), message_id=TS)
+    assert await world.send(shared) == "ingested:second-brain"
+
+    (meta,) = seen
+    assert meta["posted_at"] == datetime.fromtimestamp(float(TS), UTC).isoformat().replace("+00:00", "Z")
+    assert meta["slack_permalink"].startswith(f"https://synthetic-workspace.slack.com/archives/{ROOM}/p")
+    assert (meta["slack_channel"], meta["comment"]) == (ROOM, "see this")
 
 
 # ── what the host posts ──────────────────────────────────────────────────

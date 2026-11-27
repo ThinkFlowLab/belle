@@ -386,6 +386,9 @@ class Platform(Protocol):
     def request_metadata(self, inbound: InboundMessage) -> dict[str, Any]:
         """Return the metadata this platform's toolkits read for a turn."""
 
+    # Optional: ``async def document_source(self, inbound: InboundMessage) -> Mapping[str, str]``, when and where
+    # a message that the second brain ingests was posted, such as ``posted_at`` (ISO 8601) and a permalink.
+
 
 # ── what a running turn shows ────────────────────────────────────────────
 

@@ -20,6 +20,7 @@ import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from belle_agent.attachments import fetch_message_files
@@ -89,7 +90,12 @@ from belle_agent.platforms.slack.config import (
 from belle_agent.platforms.slack.connector_commands import SlackConnectorCommands
 from belle_agent.platforms.slack.connector_home import SlackConnectorHome
 from belle_agent.platforms.slack.decision_questions import SlackDecisionObserver
-from belle_agent.platforms.slack.delivery import SlackDeliveryError, slack_error_code, slack_transient
+from belle_agent.platforms.slack.delivery import (
+    SlackDeliveryError,
+    slack_error_code,
+    slack_failure_reason,
+    slack_transient,
+)
 from belle_agent.platforms.slack.directory import SlackDirectoryToolkit
 from belle_agent.platforms.slack.events import (
     EVENT_BUFFER_LIMITS,
@@ -944,6 +950,23 @@ class SlackPlatform(
             "document": base64.b64encode(data).decode("ascii"),
             "document_mime_type": str(record.get("mimetype") or "application/octet-stream"),
         }
+
+    async def document_source(self, inbound: InboundMessage) -> dict[str, str]:
+        """When the message was posted and its permalink, for the second brain's record of its documents."""
+        fields: dict[str, str] = {}
+        try:
+            fields["posted_at"] = datetime.fromtimestamp(float(inbound.message_id), UTC).isoformat().replace("+00:00", "Z")
+        except (TypeError, ValueError, OverflowError, OSError):
+            pass
+        if self._client is not None and inbound.message_id:
+            try:
+                response = await self._client.chat_getPermalink(channel=inbound.conversation, message_ts=inbound.message_id)
+            except Exception as exc:  # noqa: BLE001 - the document is recorded without its link
+                logger.info("%s no permalink for an ingested message: %s", self._log_tag, slack_failure_reason(exc))
+            else:
+                if link := str((response or {}).get("permalink") or ""):
+                    fields["slack_permalink"] = link
+        return fields
 
     def request_metadata(self, inbound: InboundMessage) -> dict[str, Any]:
         metadata = slack_request_metadata(

@@ -127,6 +127,9 @@ class SlackWorkspaces(Installations):
     async def push_files(self, push: Push, files: Any, *, workspace: str = "") -> None:
         await self._pushed_by(workspace).push_files(push, files)
 
+    async def document_source(self, inbound: Any) -> dict[str, str]:
+        return await self._member(inbound.workspace).document_source(inbound)
+
     @property
     def workspaces(self) -> frozenset[str]:
         return frozenset(member.team_id for member in self.serving.values())

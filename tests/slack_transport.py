@@ -156,6 +156,10 @@ class FakeSlackWeb(RecordingSlackClient):
         self.record_call(method, dict(kwargs.get("data") or kwargs.get("json") or {}))
         return {"ok": True}
 
+    async def chat_getPermalink(self, **kwargs: Any) -> dict[str, Any]:
+        self.record_call("chat_getPermalink", kwargs)
+        return {"ok": True, "permalink": f"https://synthetic-workspace.slack.com/archives/{kwargs['channel']}/p{kwargs['message_ts'].replace('.', '')}"}
+
     async def conversations_info(self, **kwargs: Any) -> dict[str, Any]:
         self.record_call("conversations_info", kwargs)
         channel = kwargs.get("channel", "")

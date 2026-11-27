@@ -1617,6 +1617,13 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         await self._mark(inbound, MARK_INGESTING)
         # The corpus manifest names these fields after the first platform it was filled from.
         meta = {"slack_channel": inbound.conversation, "poster": inbound.sender, "comment": inbound.text.strip()}
+        source = getattr(self._hosted[inbound.platform].platform, "document_source", None)
+        if source is not None:
+            try:
+                meta.update(await source(inbound))
+            except Exception:
+                logger.warning("%s could not say where a document was posted: conversation=%s message=%s",
+                               inbound.platform, inbound.conversation, inbound.message_id or "-", exc_info=True)
         statuses: list[str] = []
         try:
             files = await read_files() if inbound.files else ()
