@@ -49,6 +49,8 @@ ASK = ("ask",)
 
 FAILED = "That command could not be run. Please try again."
 CATALOG_UNREAD = "Belle could not read the list of {kind}. Please try again."
+#: The answer where the backend said why it could not list one kind.
+CATALOG_KIND_UNREAD = "Belle could not read the list of {kind}: {reason}. Please try again."
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -213,6 +215,8 @@ class CommandAnswers:
         catalog = await host.catalog()
         if catalog is None:
             return CATALOG_UNREAD.format(kind=kind), f"failed:{kind}-list-unavailable"
+        if kind in catalog.unread:
+            return CATALOG_KIND_UNREAD.format(kind=kind, reason=catalog.unread[kind]), f"failed:{kind}-list-unavailable"
         scope = host.settled(at)
         if words == EXPERTS_LIST:
             return experts_text(installed_experts(catalog), scope.expert, escape=str, strong=_strong), "answered:experts-list"
@@ -236,6 +240,8 @@ class CommandAnswers:
         catalog = await host.catalog()
         if catalog is None:
             return CATALOG_UNREAD.format(kind=kind), f"failed:{kind}-list-unavailable"
+        if kind in catalog.unread:
+            return CATALOG_KIND_UNREAD.format(kind=kind, reason=catalog.unread[kind]), f"failed:{kind}-list-unavailable"
         scope = host.settled(at)
         if is_skill:
             found = capability_catalog.find_skill(capability_catalog.usable_skills(

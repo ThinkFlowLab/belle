@@ -75,6 +75,9 @@ RESUME_SOURCES = frozenset({"ask_user_interrupt", "confirm_interrupt", "permissi
 APPROVAL_SOURCES = frozenset({"confirm_interrupt", "permission_interrupt", "evolution_interrupt"})
 #: How many request ids each process remembers, to refuse a second run of one.
 MAX_SEEN_REQUESTS = 4096
+#: How long one catalog kind waits for the AgentServer. Below the host's wait for the whole catalog, so that a kind
+#: that does not answer leaves the other kinds, and the models, read.
+CATALOG_KIND_SECONDS = 4.0
 
 Route = Callable[[Message], Awaitable[None]]
 #: The AgentServer request behind each catalog kind: its method, its parameters and the reply field that lists it.
@@ -94,6 +97,19 @@ _PRESENTER = QuestionPresenter(action_id_prefix="", option_style=lambda intent, 
 def _rejects(value: str) -> bool:
     """Whether a JiuwenSwarm option refuses an approval. "Keep planning" also resolves to a reject, and asks more."""
     return resolve_permission_action(value) == REJECT and not is_keep_planning_value(value)
+
+
+def _entry_problem(kind: str, entry: Any) -> str:
+    """Say why one entry of a catalog kind is not of the form that Belle reads, or nothing."""
+    if kind == CATALOG_SUBAGENTS:
+        return "" if isinstance(entry, str) else f"is a {type(entry).__name__}, not a subagent name"
+    if not isinstance(entry, Mapping):
+        return f"is a {type(entry).__name__}, not a mapping"
+    if kind == CATALOG_EXPERTS and entry.get("installed") is True and not str(
+        entry.get("packageName") or entry.get("id") or ""
+    ).strip():
+        return "is an installed expert with neither packageName nor id"
+    return ""
 
 
 def turn_params(scope: TurnScope, *, default_model: str = "") -> dict[str, Any]:
@@ -228,19 +244,34 @@ class JiuwenSwarmTurns:
 
     async def catalog(self) -> Catalog:
         """The models JiuwenSwarm's configuration names, and the skills, experts and subagents the AgentServer lists."""
-        skills, experts, subagents = await asyncio.gather(*(self._listed(kind) for kind in CATALOG_REQUESTS))
+        asked = list(CATALOG_REQUESTS)
+        results = await asyncio.gather(*(self._listed(kind) for kind in asked), return_exceptions=True)
+        if cancelled := next((result for result in results if isinstance(result, asyncio.CancelledError)), None):
+            raise cancelled
+        listed = dict(zip(asked, results, strict=True))
+        # Each kind stands on its own: one the AgentServer does not list leaves the others, and the models, read.
+        # A person reads the reason: Belle's own words, never those of a transport error, which can name a host.
+        unread = {kind: str(result) if isinstance(result, BackendError) else f"JiuwenSwarm did not list its {kind}"
+                  for kind, result in listed.items() if isinstance(result, BaseException)}
+        for kind, result in listed.items():
+            if isinstance(result, BaseException):
+                logger.warning("%s could not list its %s: %s", self._channel, kind, type(result).__name__)
+        skills, experts, subagents = (
+            result if isinstance(result := listed.get(kind, []), list) else [] for kind in CATALOG_REQUESTS
+        )
         # The host lists an expert by name. The AgentServer lists each template, installed or not.
         installed = {
             name: ExpertDetail(_described(item.get("displayDescription")), item.get("connection_state") == "connected")
-            for item in experts if isinstance(item, Mapping) and item.get("installed") is True
+            for item in experts if item.get("installed") is True
             if (name := str(item.get("packageName") or item.get("id") or "").strip())
         }
         return Catalog(
-            skills=tuple(item for item in skills if isinstance(item, Mapping)),
+            skills=tuple(skills),
             experts=tuple(installed),
             expert_details=installed,
-            subagents=tuple(item for item in subagents if isinstance(item, str)),
+            subagents=tuple(subagents),
             models=self._models(),
+            unread=unread,
         )
 
     async def _listed(self, kind: str) -> list[Any]:
@@ -254,12 +285,19 @@ class JiuwenSwarmTurns:
                 id=request_id, type="req", channel_id=self._channel, session_id=None, params=dict(params),
                 timestamp=time.time(), ok=True, req_method=method, is_stream=False, metadata={},
             ))
-            msg = await reply
+            msg = await asyncio.wait_for(reply, CATALOG_KIND_SECONDS)
+        except TimeoutError:
+            raise BackendError(f"JiuwenSwarm did not list its {kind}: {method.value} had no answer in"
+                               f" {CATALOG_KIND_SECONDS:g} s") from None
         finally:
             del self._replies[request_id]
         listed = msg.payload.get(key) if isinstance(msg.payload, Mapping) else None
         if not msg.ok or not isinstance(listed, list):
             raise BackendError(f"JiuwenSwarm did not list its {kind}: {method.value} answered no {key} list")
+        # The whole list is refused, not the entry alone: a list read without it would be told as complete.
+        for index, entry in enumerate(listed):
+            if problem := _entry_problem(kind, entry):
+                raise BackendError(f"JiuwenSwarm did not list its {kind}: entry {index} of {method.value} {problem}")
         return listed
 
     async def start(self, tools: ToolHost) -> None:

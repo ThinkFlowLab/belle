@@ -269,8 +269,8 @@ class SlackConnectorCommands(SlackCommandInteractions):
             invocation.channel_id, invocation.user_id, self._chat_type(invocation.channel_id), invocation.team_id
         )
         catalog = await self._host.catalog()
-        if catalog is None:
-            return None, scoped, True
+        if catalog is None or kind in catalog.unread:
+            return None, scoped, catalog is None
         if kind == CATALOG_EXPERTS:
             # A backend lists the experts a turn can run as. The command module reads an installed package.
             return command_grammar.installed_experts(catalog), scoped, False

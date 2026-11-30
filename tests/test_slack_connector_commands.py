@@ -12,6 +12,7 @@ import json
 import logging
 
 import pytest
+from dataclasses import replace
 import pytest_asyncio
 from conformance_kit import ModelTurn, worlds
 from scripted_backend import ScriptedBackend, ScriptedTurn
@@ -336,6 +337,15 @@ async def test_a_catalog_that_cannot_be_read_is_said_to_be_unreadable(build_worl
 
     assert (await _slash(world, "skills list")).texts == [slack_commands.SKILLS_UNAVAILABLE_NOTICE]
     assert (await _slash(world, "models list")).texts == ["The configured model list is unavailable. Try again later."]
+
+
+async def test_a_kind_the_backend_could_not_list_is_unavailable_and_the_other_lists_answer(build_world):
+    world = await build_world()
+    world.kit.listed = replace(world.kit.listed, skills=(), unread={"skills": "the skill registry did not answer"})
+
+    assert (await _slash(world, "skills list")).texts == [slack_commands.SKILLS_UNAVAILABLE_NOTICE]
+    assert (await _slash(world, "models list")).texts[-1].startswith("Configured models:")
+    assert "`writer`" in (await _slash(world, "subagents list")).texts[-1]
 
 
 # ── models ───────────────────────────────────────────────────────────────

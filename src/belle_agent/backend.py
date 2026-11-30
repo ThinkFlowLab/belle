@@ -402,6 +402,8 @@ class Catalog:
     expert_details: Mapping[str, "ExpertDetail"] = field(default_factory=dict)
     subagents: tuple[str, ...] = ()
     models: ConfiguredModels = field(default_factory=ConfiguredModels)
+    #: Each kind the backend could not list this time, with the reason. Its entries above are then empty.
+    unread: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

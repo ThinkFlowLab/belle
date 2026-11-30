@@ -23,11 +23,11 @@ from belle_agent.backend import (
     EVENT_TOOL_RESULT,
     NOT_ANSWERED,
     Answer,
-    BackendError,
     TurnRequest,
     TurnScope,
 )
 from belle_agent.commands.grammar import experts_text, installed_experts
+from belle_agent.commands.surface import CATALOG_KIND_UNREAD
 from belle_agent.host import REFUSED_ANSWER
 from belle_agent.integrations.jiuwenswarm import channel_turns
 from belle_agent.integrations.jiuwenswarm.channel_turns import JiuwenSwarmTurns
@@ -343,14 +343,14 @@ def reply(request_id: str, payload: dict, *, ok: bool = True) -> Message:
 
 
 CATALOG_REPLIES = {
-    ReqMethod.SKILLS_LIST: {"skills": [{"name": "notes", "installed": True}, "not-a-skill"]},
+    ReqMethod.SKILLS_LIST: {"skills": [{"name": "notes", "installed": True}]},
     ReqMethod.AGENT_TEMPLATES_LIST: {"templates": [
         {"packageName": "helper", "installed": True, "connection_state": "connected",
          "displayDescription": {"zh": "计划", "en": "Plans the work."}},
         {"id": "drafter", "installed": True, "connection_state": "connecting"},
-        {"id": "absent", "installed": False}, {"installed": True},
+        {"id": "absent", "installed": False},
     ]},
-    ReqMethod.SUBAGENTS_LIST: {"subagents": ["researcher", {"name": "not-a-name"}]},
+    ReqMethod.SUBAGENTS_LIST: {"subagents": ["researcher"]},
 }
 
 
@@ -384,13 +384,65 @@ async def test_the_catalog_lists_what_the_agent_server_answers() -> None:
     assert not turns.deliver(reply(gateway.routed[0].id, {}))
 
 
-async def test_a_catalog_that_the_agent_server_refuses_is_an_error() -> None:
+@pytest.mark.parametrize(("method", "listed", "said"), [
+    (ReqMethod.SKILLS_LIST, {"skills": [{"name": "notes"}, "not-a-skill"]}, "entry 1 of skills.list is a str, not a mapping"),
+    (ReqMethod.AGENT_TEMPLATES_LIST, {"templates": [{"installed": True}]},
+     "entry 0 of agent_templates.list is an installed expert with neither packageName nor id"),
+    (ReqMethod.SUBAGENTS_LIST, {"subagents": [{"name": "x"}]}, "entry 0 of subagents.list is a dict, not a subagent name"),
+])
+async def test_a_kind_with_an_entry_of_another_form_is_unread_with_the_reason(method, listed, said) -> None:
     gateway = Gateway()
-    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
+    reading = await catalog_requests(gateway, turns)
+    for sent in gateway.routed:
+        turns.deliver(reply(sent.id, listed if sent.req_method == method else CATALOG_REPLIES[sent.req_method]))
+    catalog = await reading
+    (reason,) = catalog.unread.values()
+    assert said in reason
+
+
+async def test_a_kind_that_the_agent_server_does_not_list_is_unread_and_the_others_are_listed() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
     reading = await catalog_requests(gateway, turns)
     for sent in gateway.routed:
         refused = sent.req_method == ReqMethod.SUBAGENTS_LIST
         turns.deliver(reply(sent.id, {"error": "no"} if refused else CATALOG_REPLIES[sent.req_method], ok=not refused))
-    with pytest.raises(BackendError, match="did not list its subagents"):
-        await reading
+    catalog = await reading
+    assert set(catalog.unread) == {"subagents"} and "did not list its subagents" in catalog.unread["subagents"]
+    assert (catalog.subagents, catalog.models, catalog.skills) == ((), ConfiguredModels(("deep",)), ({"name": "notes", "installed": True},))
+    # A command that lists the unread kind says why.
+    assert "could not read the list of subagents: JiuwenSwarm did not list" in CATALOG_KIND_UNREAD.format(
+        kind="subagents", reason=catalog.unread["subagents"])
+
+
+async def test_a_kind_that_never_answers_is_unread_and_the_others_and_the_models_are_read(monkeypatch) -> None:
+    monkeypatch.setattr(channel_turns, "CATALOG_KIND_SECONDS", 0.05)
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
+    reading = await catalog_requests(gateway, turns)
+    for sent in gateway.routed:
+        if sent.req_method != ReqMethod.SKILLS_LIST:
+            turns.deliver(reply(sent.id, CATALOG_REPLIES[sent.req_method]))
+    catalog = await reading
+    assert catalog.unread == {"skills": "JiuwenSwarm did not list its skills: skills.list had no answer in 0.05 s"}
+    assert (catalog.subagents, catalog.models) == (("researcher",), ConfiguredModels(("deep",)))
+
+
+async def test_a_kind_whose_request_fails_shows_belles_reason_and_not_the_transports() -> None:
+    gateway = Gateway()
+
+    async def route(msg: Message) -> None:
+        if msg.req_method == ReqMethod.SKILLS_LIST:
+            raise ConnectionError("the Gateway at 10.0.0.5:9000 is gone")
+        await gateway.route(msg)
+
+    turns = JiuwenSwarmTurns(route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
+    reading = asyncio.ensure_future(turns.catalog())
+    while len(gateway.routed) < 2:
+        await asyncio.sleep(0)
+    for sent in gateway.routed:
+        turns.deliver(reply(sent.id, CATALOG_REPLIES[sent.req_method]))
+    catalog = await reading
+    assert catalog.unread == {"skills": "JiuwenSwarm did not list its skills"}
 
