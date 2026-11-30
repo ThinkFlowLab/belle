@@ -20,7 +20,14 @@ from slack_kit import SlackKit
 from slack_transport import BOT_USER, TEAM, WORKSPACE_URL, button, click_body, dm_of, ephemeral_body
 from test_slack_turn_surfaces import _cards, _stop_button, clock  # noqa: F401
 
-from belle_agent.backend import SCOPE_FIELDS, BackendCapabilities
+from belle_agent.backend import (
+    CATALOG_EXPERTS,
+    CATALOG_SKILLS,
+    CATALOG_SUBAGENTS,
+    SCOPE_FIELDS,
+    BackendCapabilities,
+    Catalog,
+)
 from belle_agent.click_notices import STOP_ACCEPTED_NOTICE
 from belle_agent.config import BelleConfigError, load_config
 from belle_agent.platforms.base import create_platform
@@ -306,6 +313,15 @@ async def test_status_says_when_the_backend_does_not_answer(build_world):
     status = (await _slash(world, "status")).texts[-1]
 
     assert "*Agent*: not answering" in status and "*Model*: unknown" in status
+
+
+async def test_status_says_the_backend_does_not_answer_when_it_lists_no_kind_it_asks_its_harness_for(build_world):
+    world = await build_world()
+    world.kit.listed = Catalog(unread={kind: f"no {kind} in 4 s" for kind in (CATALOG_SKILLS, CATALOG_EXPERTS, CATALOG_SUBAGENTS)})
+
+    status = (await _slash(world, "status")).texts[-1]
+
+    assert "*Agent*: not answering: no experts in 4 s; no skills in 4 s; no subagents in 4 s." in status
 
 
 # ── catalogs ─────────────────────────────────────────────────────────────

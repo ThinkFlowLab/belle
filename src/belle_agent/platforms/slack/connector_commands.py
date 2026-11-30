@@ -24,6 +24,7 @@ from typing import Any
 
 from belle_agent.backend import CATALOG_EXPERTS, TurnScope
 from belle_agent.commands import grammar as command_grammar
+from belle_agent.commands.surface import harness_silence
 from belle_agent.models import ConfiguredModels
 from belle_agent.platforms.base import TRIGGER_DM, TRIGGER_NONE, InboundDrop, InboundMessage
 from belle_agent.platforms.slack import commands as slack_commands
@@ -154,7 +155,8 @@ class SlackConnectorCommands(SlackCommandInteractions):
         if len(running) == 1:
             link = self._thread_permalink(invocation.channel_id, running[0].inbound.message_id)
         facts = slack_commands.StatusFacts(
-            agent_answered=catalog is not None,
+            agent_answered=catalog is not None and not (silent := harness_silence(capabilities, catalog)),
+            agent_silence=silent if catalog is not None else "",
             agent_seconds=elapsed,
             version=" ".join(part for part in (capabilities.backend, capabilities.version) if part),
             model=catalog.models.default if catalog is not None else "",

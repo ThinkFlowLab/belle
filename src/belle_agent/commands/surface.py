@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 from belle_agent import capability_catalog
-from belle_agent.backend import CATALOG_SKILLS, CATALOG_SUBAGENTS
+from belle_agent.backend import CATALOG_MODELS, CATALOG_SKILLS, CATALOG_SUBAGENTS, BackendCapabilities, Catalog
 from belle_agent.click_notices import stop_notice
 from belle_agent.commands.grammar import (
     Subcommand,
@@ -59,6 +59,17 @@ def _count(n: int, one: str, many: str) -> str:
 
 def _strong(text: str) -> str:
     return f"**{text}**"
+
+
+def harness_silence(capabilities: BackendCapabilities, catalog: Catalog | None) -> str:
+    """Why a catalog that was read shows a harness that does not answer, or nothing.
+
+    A backend that lists none of the kinds it asks its harness for has a harness that does not answer.
+    """
+    remote = capabilities.catalog - {CATALOG_MODELS}
+    if catalog is None or not remote or not remote <= catalog.unread.keys():
+        return ""
+    return "; ".join(catalog.unread[kind] for kind in sorted(remote))
 
 
 class CommandAnswers:
@@ -133,7 +144,9 @@ class CommandAnswers:
         capabilities = host.backend_capabilities
         started = time.monotonic()
         catalog = await host.catalog()
-        if catalog is not None:
+        if silent := harness_silence(capabilities, catalog):
+            agent = f"not answering: {silent}. Messages will wait or fail until it is back."
+        elif catalog is not None:
             version = " ".join(part for part in (capabilities.backend, capabilities.version) if part)
             agent = f"running, {version} (status check took {time.monotonic() - started:.1f} s)"
         else:

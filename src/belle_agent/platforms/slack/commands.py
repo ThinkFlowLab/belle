@@ -274,6 +274,8 @@ class StatusFacts:
     """Public status fields gathered by the connector."""
 
     agent_answered: bool
+    #: Why the agent does not answer, where the backend said.
+    agent_silence: str = ""
     agent_seconds: float = 0.0
     version: str = ""
     model: str = ""
@@ -313,7 +315,8 @@ def status_text(facts: StatusFacts, command: str, *, bot_name: str) -> str:
             agent += f", version {escape(facts.version)}"
         agent += f" (status check took {facts.agent_seconds:.1f} s)"
     else:
-        agent = "not answering. Messages will wait or fail until it is back."
+        reason = f": {escape(facts.agent_silence)}" if facts.agent_silence else ""
+        agent = f"not answering{reason}. Messages will wait or fail until it is back."
     lines.append(f"• *Agent*: {agent}")
 
     if facts.model_override:
