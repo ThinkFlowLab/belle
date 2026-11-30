@@ -58,6 +58,7 @@ from belle_agent.backend import (
     McpHealth,
     PeekHistoryPart,
     Question,
+    QuestionClosed,
     Recovery,
     ToolHost,
     TurnEvent,
@@ -1738,20 +1739,17 @@ class OpenCodeBackend:
     async def answer(self, conversation: str, question_id: str, answer: Answer) -> None:
         """Deliver a person's answer: a decision on a permission, or a reply to a form.
 
-        Only the open turn that asked a question takes its answer. One that comes after that turn ended sends
-        nothing, even while a later turn runs in the session, so no tool call and no question goes on after its
-        turn. A form that :meth:`ask` made waits on no turn.
+        Only the open turn that asked a question takes its answer. One that comes after that turn ended, or after
+        its question closed, sends nothing and raises :class:`QuestionClosed`, even while a later turn runs in the
+        session, so no tool call and no question goes on after its turn. A form that :meth:`ask` made waits on no
+        turn.
         """
         session = session_id(self._namespace, conversation)
         turn = self._turns.get(session)
         async with turn.lock if turn is not None else contextlib.nullcontext():
             invented = question_id in self._invented
             if not invented and (turn is None or turn.closed or question_id not in turn.asked):
-                logger.warning(
-                    "opencode: no open turn asked this question, so its answer sends nothing: session=%s question=%s",
-                    session, question_id,
-                )
-                return
+                raise QuestionClosed(f"no open OpenCode turn waits on question {question_id}")
             if question_id.startswith(PERMISSION_ID_PREFIX):
                 decision = "once" if approves(answer) else "reject"
                 await self._wire.call("POST", f"/api/session/{session}/permission/{question_id}/reply", {"decision": decision})
@@ -1772,8 +1770,7 @@ class OpenCodeBackend:
             if form is not None:
                 forms[form.id] = form
         if form is None or form.question is None:
-            logger.warning("opencode: no form waits for this answer: session=%s question=%s", session, question_id)
-            return
+            raise QuestionClosed(f"no OpenCode form waits on question {question_id}")
         item = form.fields[form.index]
         try:
             value = _field_value(item, answer)

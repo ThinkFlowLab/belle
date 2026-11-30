@@ -44,6 +44,7 @@ from belle_agent.backend import (
     Answer,
     BackendError,
     Question,
+    QuestionClosed,
     TurnRequest,
     TurnScope,
 )
@@ -2072,7 +2073,8 @@ async def test_each_field_of_a_form_is_asked_in_turn_and_one_reply_holds_every_a
     # After a reconnect the open question is the one shown again.
     assert [question.id for question in await backend.pending("c1")] == ["frm_q.1"]
     # A click on the question that the next one replaced changes nothing.
-    await backend.answer("c1", first.id, Answer(values=("red",)))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", first.id, Answer(values=("red",)))
     await backend.answer("c1", second.id, Answer(values=("yes",)))
     third = await _question(stream)
     await backend.answer("c1", third.id, Answer(values=("3",)))
@@ -2105,7 +2107,8 @@ async def test_an_answer_that_does_not_fit_its_field_cancels_the_form_with_the_r
 
     await backend.answer("c1", (await _question(stream)).id, Answer(values=("lots",)))
     # A stale answer to a form that is gone sends nothing.
-    await backend.answer("c1", "frm_q", Answer(values=("2",)))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", "frm_q", Answer(values=("2",)))
 
     assert opencode.form_replies == []
     assert opencode.forms_cancelled == [("frm_q", "form field count takes a number; the person answered 'lots'.")]
@@ -2189,8 +2192,10 @@ async def test_a_late_answer_to_an_ended_turns_question_sends_nothing_while_a_la
     await _rest(first)
 
     second = await _accepted(backend)
-    await backend.answer("c1", "per_old", Answer(approved=True))
-    await backend.answer("c1", "frm_old", Answer(values=("Ada",)))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", "per_old", Answer(approved=True))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", "frm_old", Answer(values=("Ada",)))
 
     assert opencode.permission_replies == [] and opencode.form_replies == []
     opencode.emit("session.execution.succeeded")
@@ -2256,10 +2261,12 @@ async def test_an_answer_that_is_sent_while_its_turn_ends_is_sent_whole_before_t
     await answering
     assert (await rest)[-1].kind == EVENT_INTERRUPTED
 
-    # An answer that comes after its turn ended sends nothing.
+    # An answer that comes after its turn ended sends nothing, and says that nothing waits for it.
     opencode.forms[C1] = [{"id": "frm_late", "title": "Late?", "fields": [{"key": "q0", "type": "string"}]}]
-    await backend.answer("c1", "frm_late", Answer(values=("yes",)))
-    await backend.answer("c1", "per_late", Answer(approved=True))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", "frm_late", Answer(values=("yes",)))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", "per_late", Answer(approved=True))
     assert opencode.form_replies == [("frm_q", {"answer": {"q0": "Ada"}})] and opencode.permission_replies == []
 
 

@@ -235,9 +235,10 @@ fails in another way keeps the form and its answers, and the last question
 can be answered again.
 
 Only the open turn that asked a question takes its answer. An answer or an
-approval that arrives after that turn ended sends nothing, also while a later
-turn runs in the same session, so OpenCode does not go on with the call that
-waits for it. The end of a turn waits for an answer that is being sent.
+approval that arrives after that turn ended, or after its question closed,
+sends nothing, also while a later turn runs in the same session, so OpenCode
+does not go on with the call that waits for it. Belle does not report such an
+answer as delivered. The end of a turn waits for an answer that is being sent.
 After a lost connection, Belle shows the open question of each form again.
 After a restart, it asks each form again from its first field, because the
 answers given before the restart are gone.
