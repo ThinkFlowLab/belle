@@ -18,6 +18,7 @@ from belle_agent.backend import (
     EVENT_QUESTION,
     EVENT_SUCCEEDED,
     Answer,
+    QuestionClosed,
     TurnRequest,
 )
 from belle_agent.tools.host import APPROVE, REJECT
@@ -88,7 +89,8 @@ async def test_an_unanswered_request_expires_cancelled_and_a_late_answer_runs_no
     question = await asked(stream)
     rest = [event async for event in stream]
     assert rest[-1].kind == EVENT_FAILED  # the agent cancelled the turn on its own
-    await backend.answer("c1", question.id, Answer(approved=True))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", question.id, Answer(approved=True))
     assert (action.answers, action.ran) == (["cancelled"], [])
 
 
@@ -101,7 +103,8 @@ async def test_a_cancel_answers_the_held_request_cancelled(agent, backend):
     assert (ended.kind, ended.data["after"]) == (EVENT_INTERRUPTED, "cancel")
     assert (action.answers, action.ran) == (["cancelled"], [])
     # An answer after the turn ended runs nothing.
-    await backend.answer("c1", question.id, Answer(approved=True))
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", question.id, Answer(approved=True))
     assert action.ran == [] and await backend.pending("c1") == []
 
 
@@ -374,7 +377,8 @@ async def test_an_approval_during_stop_cannot_authorize_the_held_action(agent, b
     try:
         async with asyncio.timeout(10):
             await stopping.wait()
-            await backend.answer("c1", question.id, Answer(approved=True))
+            with pytest.raises(QuestionClosed):
+                await backend.answer("c1", question.id, Answer(approved=True))
             release.set()
             assert await cancellation is True
             [event async for event in stream]

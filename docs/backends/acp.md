@@ -200,7 +200,8 @@ A permission request of the agent becomes an approval question. Approve
 selects the agent's `allow_once` option, and reject selects `reject_once`.
 Belle refuses a request that offers no such pair. A stop, the end of the turn,
 `permission_timeout_seconds`, or the agent's withdrawal of the request answers
-it `cancelled`. An answer that comes after that runs nothing.
+it `cancelled`. An answer that comes after that runs nothing, and Belle does
+not report it as delivered.
 
 Belle offers the agent no file system and no terminal, and refuses those calls.
 

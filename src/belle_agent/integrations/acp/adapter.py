@@ -59,6 +59,7 @@ from belle_agent.backend import (
     Catalog,
     PeekHistoryPart,
     Question,
+    QuestionClosed,
     Recovery,
     ToolHost,
     TurnEvent,
@@ -708,16 +709,14 @@ class AcpBackend:
                     held.answer.set_result(_CANCELLED)
 
     async def answer(self, conversation: str, question_id: str, answer: Answer) -> None:
-        """Give a person's answer to the permission request it was asked for. A late answer runs nothing."""
+        """Give a person's answer to the permission request it was asked for.
+
+        A late answer runs nothing and raises :class:`QuestionClosed`.
+        """
         turn = self._turns.get(conversation)
         held = turn.held.get(question_id) if turn is not None else None
         if turn is None or not turn.accepts_actions or held is None or held.answer.done():
-            logger.warning(
-                "acp: no permission request waits for this answer, so nothing runs: conversation=%s question=%s",
-                conversation,
-                question_id,
-            )
-            return
+            raise QuestionClosed(f"no ACP permission request waits on question {question_id}")
         if approves(answer):
             held.answer.set_result(AllowedOutcome(outcome="selected", option_id=held.allow))
             return
