@@ -121,6 +121,8 @@ class FakeOpenCode:
         #: A form reply waits for this event when one is set, and answers each status here first, in order.
         self.form_reply_gate: asyncio.Event | None = None
         self.form_reply_statuses: list[int] = []
+        #: A form cancel answers each status here first, in order.
+        self.form_cancel_statuses: list[int] = []
         #: Whether a steered prompt waits in the inbox until ``deliver`` hands it over, and the ids taken back.
         self.hold_steers = False
         self.inbox: dict[str, dict] = {}
@@ -268,6 +270,8 @@ class FakeOpenCode:
                 self.inbox_cancelled.append(inbox_id)
             return httpx.Response(204)
         if "/form/" in path and request.method == "DELETE":
+            if self.form_cancel_statuses:
+                return httpx.Response(self.form_cancel_statuses.pop(0), json={"message": "busy"})
             form_id = path.split("/")[5]
             self.forms[session] = [form for form in self.forms.get(session, []) if form["id"] != form_id]
             self.forms_cancelled.append((form_id, request.url.params.get("message")))
@@ -2258,6 +2262,22 @@ async def test_a_reply_that_fails_keeps_the_form_and_its_answers_for_another_ans
     await backend.answer("c1", question.id, Answer(values=("Ada",)))
 
     assert opencode.form_replies == [("frm_q", {"answer": {"q0": "Ada"}})]
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def test_a_cancel_that_fails_keeps_the_form_for_another_answer(backend, opencode):
+    stream = await _accepted(backend)
+    _open_form(opencode, {"key": "count", "type": "number", "title": "How many?"})
+    question = await _question(stream)
+    opencode.form_cancel_statuses = [503]
+
+    with pytest.raises(adapter.WireError):
+        await backend.answer("c1", question.id, Answer(values=("lots",)))
+    assert [shown.id for shown in await backend.pending("c1")] == ["frm_q"]
+    await backend.answer("c1", question.id, Answer(values=("lots",)))
+
+    assert opencode.forms_cancelled == [("frm_q", "form field count takes a number; the person answered 'lots'.")]
     opencode.emit("session.execution.succeeded")
     await _rest(stream)
 

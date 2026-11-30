@@ -1826,13 +1826,13 @@ class OpenCodeBackend:
         self._invented.discard(form.id)
 
     async def _cancel_form(self, session: str, form_id: str, reason: str) -> None:
-        """Cancel a form with ``reason`` as the message the model reads."""
+        """Cancel a form with ``reason`` as the message the model reads. A cancel that fails keeps the form."""
+        query = urllib.parse.urlencode({"message": reason})
+        await self._wire.call("DELETE", f"/api/session/{session}/form/{form_id}?{query}")
         turn = self._turns.get(session)
         if turn is not None:
             turn.forms.pop(form_id, None)
         self._invented.discard(form_id)
-        query = urllib.parse.urlencode({"message": reason})
-        await self._wire.call("DELETE", f"/api/session/{session}/form/{form_id}?{query}")
 
     async def refuse_question(self, conversation: str, question_id: str, reason: str) -> None:
         """Cancel a form, or reject a permission, with ``reason`` as the message its asker reads."""
