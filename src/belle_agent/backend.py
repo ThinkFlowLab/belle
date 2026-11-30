@@ -13,7 +13,7 @@ arguments, because the model writes those.
 """
 
 import base64
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any, Protocol
 from urllib.parse import unquote_to_bytes
@@ -600,8 +600,12 @@ class Backend(Protocol):
     async def retained(self, conversation: str) -> bool:
         """Whether a later turn can use this conversation's stored context."""
 
-    async def catalog(self) -> Catalog:
-        """List what this backend has, of the kinds it declares. The first model is the one that serves by default."""
+    async def catalog(self, kinds: Collection[str] | None = None) -> Catalog:
+        """List what this backend has, of the kinds it declares. The first model is the one that serves by default.
+
+        ``kinds`` names the kinds the caller reads, so that a backend can leave out a kind that it asks its harness for.
+        A backend may list more. ``None`` asks for every kind.
+        """
 
     async def health(self) -> BackendHealth:
         """Return a :class:`BackendHealth` sample. Only with ``OP_HEALTH``."""

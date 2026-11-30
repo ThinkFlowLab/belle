@@ -593,7 +593,8 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             if CATALOG_MODELS not in capabilities.catalog:
                 return None
             try:
-                catalog = await self._backend.catalog()
+                # The models only: a backend that asks its harness for the other kinds is not asked every poll.
+                catalog = await self._backend.catalog(kinds=frozenset({CATALOG_MODELS}))
             except Exception:  # noqa: BLE001 - a status snapshot reports unavailable instead of failing.
                 return None
             if catalog is None:

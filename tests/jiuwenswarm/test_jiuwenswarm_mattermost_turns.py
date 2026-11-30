@@ -446,3 +446,9 @@ async def test_a_kind_whose_request_fails_shows_belles_reason_and_not_the_transp
     catalog = await reading
     assert catalog.unread == {"skills": "JiuwenSwarm did not list its skills"}
 
+
+async def test_a_catalog_of_the_models_alone_asks_the_agent_server_nothing() -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
+    catalog = await turns.catalog(kinds={"models"})
+    assert (catalog.models, catalog.unread, gateway.routed) == (ConfiguredModels(("deep",)), {}, [])

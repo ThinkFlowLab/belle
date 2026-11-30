@@ -11,7 +11,7 @@ import logging
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -242,9 +242,12 @@ class JiuwenSwarmTurns:
             scheduler="jiuwenswarm",
         )
 
-    async def catalog(self) -> Catalog:
-        """The models JiuwenSwarm's configuration names, and the skills, experts and subagents the AgentServer lists."""
-        asked = list(CATALOG_REQUESTS)
+    async def catalog(self, kinds: Collection[str] | None = None) -> Catalog:
+        """The models JiuwenSwarm's configuration names, and the skills, experts and subagents the AgentServer lists.
+
+        Of ``kinds`` only, where it names them: the models are read from the configuration, with no request.
+        """
+        asked = [kind for kind in CATALOG_REQUESTS if kinds is None or kind in kinds]
         results = await asyncio.gather(*(self._listed(kind) for kind in asked), return_exceptions=True)
         if cancelled := next((result for result in results if isinstance(result, asyncio.CancelledError)), None):
             raise cancelled

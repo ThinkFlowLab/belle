@@ -4,7 +4,7 @@ import asyncio
 import base64
 import logging
 import secrets
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -787,7 +787,7 @@ class AcpBackend:
         """Not offered: the pinned ACP SDK has no client method for session/delete."""
         raise BackendError("the ACP backend deletes no session")
 
-    async def catalog(self) -> Catalog:
+    async def catalog(self, kinds: Collection[str] | None = None) -> Catalog:
         """ACP v1 lists no skills, experts, subagents or models in a form the catalog reads."""
         return Catalog()
 

@@ -325,7 +325,7 @@ class ScriptedBackend:
     async def active(self) -> list[str]:
         return sorted(self._running)
 
-    async def catalog(self) -> Catalog:
+    async def catalog(self, kinds=None) -> Catalog:
         if isinstance(self.listed, Exception):
             raise self.listed
         return self.listed

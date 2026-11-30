@@ -7,7 +7,7 @@ import logging
 import secrets
 import threading
 import time
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -1039,7 +1039,7 @@ class DockerAgentBackend:
         titles = (str(entry.get("title") or "") for entry in listed if entry.get("streaming"))
         return [title[len(self._prefix) :] for title in titles if title.startswith(self._prefix)]
 
-    async def catalog(self) -> Catalog:
+    async def catalog(self, kinds: Collection[str] | None = None) -> Catalog:
         """List the agent YAML's models, the entry agent's first, Belle's packaged skills, its subagents and experts."""
         config = await self._wire.call("GET", f"/agents/{AGENT}") or {}
         entry = _entry(config)

@@ -6,7 +6,7 @@ import logging
 import math
 import time
 import urllib.parse
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -1965,7 +1965,7 @@ class OpenCodeBackend:
         self._turns.pop(session, None)
         return Recovery(RECOVERY_TERMINAL, result)
 
-    async def catalog(self) -> Catalog:
+    async def catalog(self, kinds: Collection[str] | None = None) -> Catalog:
         """List what OpenCode offers: its enabled models, its skills, its experts and its subagents.
 
         A model is named ``provider/id``, which is the name a scope gives and
