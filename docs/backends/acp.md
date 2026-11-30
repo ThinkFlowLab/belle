@@ -168,7 +168,7 @@ A turn ends once, by the agent's stop reason:
 | Stop reason | End |
 | --- | --- |
 | `end_turn` | `succeeded`, with the final text. |
-| `cancelled`, after a stop or a person's refusal of an action | `interrupted`. |
+| `cancelled`, after a stop or a refusal of an action | `interrupted`. |
 | Any other | `failed`, with the stop reason. |
 | The connection closed before the answer | `failed`, outcome unknown. |
 
@@ -202,6 +202,12 @@ Belle refuses a request that offers no such pair. A stop, the end of the turn,
 `permission_timeout_seconds`, or the agent's withdrawal of the request answers
 it `cancelled`. An answer that comes after that runs nothing, and Belle does
 not report it as delivered.
+
+When nobody answers, as when a question of a run expires, Belle selects
+`reject_once`. An ACP permission outcome carries no reason, so the agent
+cannot tell this from a person's refusal. When the agent then ends the turn
+`cancelled`, the turn ends `interrupted` after `not_answered`, not after
+`reject`.
 
 Belle offers the agent no file system and no terminal, and refuses those calls.
 

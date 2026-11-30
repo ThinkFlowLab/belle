@@ -25,6 +25,7 @@ from belle_agent.backend import (
 )
 from belle_agent.integrations.acp import AcpBackend
 from belle_agent.integrations.acp.adapter import STREAM_LOST
+from belle_agent.tools.host import REJECT
 
 pytestmark = pytest.mark.skipif(shutil.which("socat") is None, reason="the relay checks need socat")
 
@@ -186,7 +187,7 @@ async def test_independent_processes_reusing_session_ids_keep_turns_separate(rel
             assert (events1[-1].kind, events1[-1].text) == (EVENT_SUCCEEDED, "permission twice c1: allow")
             assert await backend.active() == ["c2"]
             assert await backend.pending("c2") == [q2]
-            await backend.answer("c2", q2.id, Answer(approved=False))
+            await backend.answer("c2", q2.id, Answer(values=(REJECT,), approved=False))
             events2 = [event async for event in second]
             assert (events2[-1].kind, events2[-1].text) == (EVENT_SUCCEEDED, "permission c2: reject")
             assert [event.text for event in events2 if event.kind == EVENT_TEXT_DELTA] == ["permission c2: reject"]

@@ -21,6 +21,7 @@ from belle_agent.backend import (
     QuestionClosed,
     TurnRequest,
 )
+from belle_agent.host import REFUSED_ANSWER
 from belle_agent.tools.host import APPROVE, REJECT
 
 
@@ -68,7 +69,7 @@ async def test_an_approved_action_runs_once(agent, backend):
 async def test_a_rejected_action_does_not_run_and_the_turn_goes_on(agent, backend):
     action = Action(agent)
     stream = backend.run_turn(TurnRequest("c1", "r1", "go"))
-    await backend.answer("c1", (await asked(stream)).id, Answer(approved=False))
+    await backend.answer("c1", (await asked(stream)).id, Answer(values=(REJECT,), approved=False))
     assert [event async for event in stream][-1].kind == EVENT_SUCCEEDED
     assert (action.answers, action.ran) == (["reject"], [])
 
@@ -76,10 +77,19 @@ async def test_a_rejected_action_does_not_run_and_the_turn_goes_on(agent, backen
 async def test_a_turn_the_agent_cancels_after_a_rejection_is_interrupted_after_the_reject(agent, backend):
     action = Action(agent, after_reject="cancelled")
     stream = backend.run_turn(TurnRequest("c1", "r1", "go"))
-    await backend.answer("c1", (await asked(stream)).id, Answer(approved=False))
+    await backend.answer("c1", (await asked(stream)).id, Answer(values=(REJECT,), approved=False))
     ended = [event async for event in stream][-1]
     assert (ended.kind, ended.data) == (EVENT_INTERRUPTED, {"stop_reason": "cancelled", "after": "reject"})
     assert action.ran == []
+
+
+async def test_the_hosts_no_rejects_the_action_and_the_turn_ends_after_no_answer(agent, backend):
+    action = Action(agent, after_reject="cancelled")
+    stream = backend.run_turn(TurnRequest("c1", "r1", "go"))
+    await backend.answer("c1", (await asked(stream)).id, REFUSED_ANSWER)
+    ended = [event async for event in stream][-1]
+    assert (ended.kind, ended.data) == (EVENT_INTERRUPTED, {"stop_reason": "cancelled", "after": "not_answered"})
+    assert (action.answers, action.ran) == (["reject"], [])
 
 
 async def test_an_unanswered_request_expires_cancelled_and_a_late_answer_runs_nothing(agent, make_backend):
@@ -300,7 +310,7 @@ async def test_session_setup_cannot_call_tools_before_its_prompt(
         async with asyncio.timeout(10):
             question = await asked(stream)
             events = await collect(backend, "c2", "r2", "c2")
-            await backend.answer("c1", question.id, Answer(approved=False))
+            await backend.answer("c1", question.id, Answer(values=(REJECT,), approved=False))
             [event async for event in stream]
         assert events[-1].kind == EVENT_SUCCEEDED
         assert toolkit.posts == [("in prompt", "c2")]

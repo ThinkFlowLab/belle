@@ -65,6 +65,7 @@ from belle_agent.backend import (
     TurnEvent,
     TurnRequest,
     read_data_uri,
+    refused_by_host,
 )
 from belle_agent.integrations.acp.link import AcpError, Link, open_link
 from belle_agent.integrations.acp.settings import MOUNT_NONE, MOUNT_SESSION, PER_CONVERSATION, Settings
@@ -89,7 +90,8 @@ READER_LEFT = "The turn's reader left, so Belle cancelled the turn."
 
 _CANCELLED = DeniedOutcome(outcome="cancelled")
 #: The ``reject_once`` or ``session/cancel`` that came first in a turn, for a ``cancelled`` stop reason.
-_REJECT, _CANCEL = "reject", "cancel"
+#: ``not_answered`` is the ``reject_once`` of the host's no.
+_REJECT, _CANCEL, _NOT_ANSWERED = "reject", "cancel", "not_answered"
 
 
 class _Unavailable(Exception):
@@ -523,7 +525,7 @@ class AcpBackend:
         if stop == "end_turn":
             return TurnEvent(EVENT_SUCCEEDED, text=turn.text.final)
         if stop == "cancelled" and turn.first_stop:
-            # A person's stop, or their refusal of an action after which the agent ended the turn.
+            # A person's stop, or a refusal of an action after which the agent ended the turn.
             return TurnEvent(EVENT_INTERRUPTED, data={"stop_reason": stop, "after": turn.first_stop})
         return TurnEvent(
             EVENT_FAILED,
@@ -720,7 +722,8 @@ class AcpBackend:
         if approves(answer):
             held.answer.set_result(AllowedOutcome(outcome="selected", option_id=held.allow))
             return
-        turn.first_stop = turn.first_stop or _REJECT
+        # An ACP permission outcome carries no reason, so the agent sees the host's no as any reject_once.
+        turn.first_stop = turn.first_stop or (_NOT_ANSWERED if refused_by_host(answer) else _REJECT)
         held.answer.set_result(AllowedOutcome(outcome="selected", option_id=held.reject))
 
     async def pending(self, conversation: str) -> list[Question]:
