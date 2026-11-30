@@ -1774,8 +1774,11 @@ class OpenCodeBackend:
     async def _deliver(self, session: str, turn: "_Turn | None", invented: bool, question_id: str, answer: Answer) -> None:
         """Send an answer that a turn waits on, or that answers a form :meth:`ask` made."""
         if question_id.startswith(PERMISSION_ID_PREFIX):
-            decision = "once" if approves(answer) else "reject"
-            await self._wire.call("POST", f"/api/session/{session}/permission/{question_id}/reply", {"decision": decision})
+            reply = {"decision": "once" if approves(answer) else "reject"}
+            if refused_by_host(answer):
+                # OpenCode gives the model a reject's message.
+                reply["message"] = NOT_ANSWERED
+            await self._wire.call("POST", f"/api/session/{session}/permission/{question_id}/reply", reply)
         elif question_id.startswith(FORM_ID_PREFIX):
             await self._answer_form(session, None if invented else turn, question_id, answer)
 

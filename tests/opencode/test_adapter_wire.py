@@ -2400,9 +2400,21 @@ async def test_ask_creates_a_form_and_answer_replies_to_a_form_or_a_permission(b
     for permission in ("per_approve", "per_reject"):
         opencode.emit("permission.asked", C1, id=permission, action="shell", resources=["ls"])
         assert (await _question(stream)).id == permission
-    await backend.answer("c1", "per_approve", Answer(approved=True))
-    await backend.answer("c1", "per_reject", Answer(approved=False))
+    await backend.answer("c1", "per_approve", Answer(values=(APPROVE,), approved=True))
+    await backend.answer("c1", "per_reject", Answer(values=(REJECT,), approved=False))
     assert opencode.permission_replies == [("per_approve", "once"), ("per_reject", "reject")]
+    assert opencode.permission_messages == []
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def test_the_hosts_no_rejects_a_permission_and_the_model_reads_that_nobody_answered(backend, opencode):
+    stream = await _accepted(backend)
+    opencode.emit("permission.asked", C1, id="per_late", action="shell", resources=["ls"])
+    await backend.answer("c1", (await _question(stream)).id, REFUSED_ANSWER)
+
+    assert opencode.permission_replies == [("per_late", "reject")]
+    assert opencode.permission_messages == [("per_late", NOT_ANSWERED)]
     opencode.emit("session.execution.succeeded")
     await _rest(stream)
 
