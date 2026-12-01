@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from jiuwenswarm.extensions.sdk.host_types import EventType, Message, ReqMethod
+from jiuwenswarm.extensions.sdk.permission_options import REJECT, is_keep_planning_value, resolve_permission_action
 from jiuwenswarm.extensions.sdk.workspace_paths import get_agent_sessions_dir
 
 from belle_agent.backend import (
@@ -29,6 +30,7 @@ from belle_agent.backend import (
     EVENT_TEXT_DELTA,
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
+    NOT_ANSWERED,
     OP_ANSWER,
     OP_CANCEL,
     OP_CATALOG,
@@ -42,6 +44,7 @@ from belle_agent.backend import (
     TurnRequest,
     TurnScope,
     read_data_uri,
+    refused_by_host,
 )
 from belle_agent.integrations.jiuwenswarm.step_text import StepText
 from belle_agent.models import ConfiguredModels
@@ -59,12 +62,19 @@ logger = logging.getLogger(__name__)
 
 #: The question sources whose answer resumes a paused turn as a new request.
 RESUME_SOURCES = frozenset({"ask_user_interrupt", "confirm_interrupt", "permission_interrupt", "evolution_interrupt"})
+#: The question sources that ask for an approval, which JiuwenSwarm refuses on its reject option.
+APPROVAL_SOURCES = frozenset({"confirm_interrupt", "permission_interrupt", "evolution_interrupt"})
 #: How many request ids each process remembers, to refuse a second run of one.
 MAX_SEEN_REQUESTS = 4096
 
 Route = Callable[[Message], Awaitable[None]]
 #: Reads a JiuwenSwarm question's options: each label and the value its answer sends.
 _PRESENTER = QuestionPresenter(action_id_prefix="", option_style=lambda intent, value: "", logger=logger)
+
+
+def _rejects(value: str) -> bool:
+    """Whether a JiuwenSwarm option refuses an approval. "Keep planning" also resolves to a reject, and asks more."""
+    return resolve_permission_action(value) == REJECT and not is_keep_planning_value(value)
 
 
 def turn_params(scope: TurnScope, *, default_model: str = "") -> dict[str, Any]:
@@ -321,16 +331,25 @@ class JiuwenSwarmTurns:
         return [TurnEvent(EVENT_QUESTION, question=Question(id=question_id, text=text, options=tuple(values)))]
 
     async def answer(self, conversation: str, question_id: str, answer: Answer) -> None:
-        """Route a person's answer: a resume of a paused request, or an answer to the question of a tool."""
+        """Route a person's answer: a resume of a paused request, or an answer to the question of a tool.
+
+        The host's no selects the reject option of an approval, and no option of another question. The model reads
+        ``NOT_ANSWERED`` as the reason.
+        """
         running = self._running.get(conversation)
         pending = running.questions.pop(question_id, None) if running is not None else None
         if running is None or pending is None:
             logger.warning("jiuwenswarm answer of no waiting question: session=%s question=%s", conversation, question_id)
             return
-        values = [pending.values.get(value, value) for value in answer.values]
+        if refused_by_host(answer):
+            rejects = pending.source in APPROVAL_SOURCES
+            values = [value for value in pending.values.values() if rejects and _rejects(value)][:1]
+            reason = NOT_ANSWERED
+        else:
+            values, reason = [pending.values.get(value, value) for value in answer.values], ""
         params: dict[str, Any] = {
             "request_id": question_id,
-            "answers": [{"question": pending.text, "selected_options": values, "custom_input": ""}],
+            "answers": [{"question": pending.text, "selected_options": values, "custom_input": reason}],
             "source": pending.source,
         }
         resumes = pending.source in RESUME_SOURCES

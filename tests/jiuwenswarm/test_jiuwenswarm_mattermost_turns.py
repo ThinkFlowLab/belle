@@ -18,10 +18,12 @@ from belle_agent.backend import (
     EVENT_TEXT_DELTA,
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
+    NOT_ANSWERED,
     Answer,
     TurnRequest,
     TurnScope,
 )
+from belle_agent.host import REFUSED_ANSWER
 from belle_agent.integrations.jiuwenswarm import channel_turns
 from belle_agent.integrations.jiuwenswarm.channel_turns import JiuwenSwarmTurns
 from belle_agent.models import ConfiguredModels
@@ -204,6 +206,31 @@ async def test_a_permission_question_is_answered_by_a_resume_whose_events_end_th
     )
     assert turns.deliver(event(resume.id, EventType.CHAT_FINAL, {"content": "reacted"}))
     assert [(item.kind, item.text) async for item in events] == [(EVENT_SUCCEEDED, "reacted")]
+
+
+PLAN = [{"label": "继续规划", "value": "keep_planning"}, {"label": "Reject", "value": "Reject"}]
+
+
+@pytest.mark.parametrize(
+    ("source", "options", "selected"),
+    [
+        ("permission_interrupt", None, ["reject"]),
+        # The reject option as the question names it, not a "keep planning" that also resolves to a reject.
+        ("confirm_interrupt", PLAN, ["Reject"]),
+        ("ask_user_interrupt", None, []),
+    ],
+)
+async def test_the_hosts_no_rejects_an_approval_and_selects_no_option_of_a_question(source, options, selected) -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    _events, first = await started(turns, gateway, request())
+    asked = {**PERMISSION["questions"][0], **({"options": options} if options else {})}
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, {**PERMISSION, "source": source, "questions": [asked]}))
+    await first
+    await turns.answer(SESSION, "q1", REFUSED_ANSWER)
+    assert gateway.routed[-1].params["answers"] == [
+        {"question": "Run react_to_message?", "selected_options": selected, "custom_input": NOT_ANSWERED}
+    ]
 
 
 async def test_a_question_of_a_tool_is_answered_in_place() -> None:
