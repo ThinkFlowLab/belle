@@ -2518,10 +2518,21 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         self._remember_expired(key, turn)
         self._question_timeouts.pop(key, None)
         await self._withdraw_question(turn, question_id)
+        await self._say_no_or_end(turn, question_id)
+
+    async def _say_no(self, turn: _Turn, question_id: str) -> None:
+        """Give the backend the host's no. A question that no longer waits is settled already."""
         try:
             await self._backend.answer(turn.conversation, question_id, REFUSED_ANSWER)
+        except QuestionClosed as exc:
+            logger.info("%s question closed before the host's no: question=%s reason=%s", turn.inbound.platform, question_id, exc)
+
+    async def _say_no_or_end(self, turn: _Turn, question_id: str) -> None:
+        """Give the host's no to a question of ``turn``. A backend that cannot take it fails ``turn``, and only it."""
+        try:
+            await self._say_no(turn, question_id)
         except Exception:
-            logger.exception("%s could not reject expired scheduled question: conversation=%s", turn.inbound.platform, turn.conversation)
+            logger.exception("%s could not reject a scheduled question: conversation=%s", turn.inbound.platform, turn.conversation)
             turn.question_error = "The backend cannot be told no."
             reading = turn.reading
             if reading is not None and not reading.done():
@@ -2543,7 +2554,7 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             if not self._supports(OP_ANSWER):
                 raise _QuestionCannotReject
             if schedule.questions == "refuse":
-                await self._backend.answer(turn.conversation, question.id, REFUSED_ANSWER)
+                await self._say_no(turn, question.id)
                 return
         if self._questions.get(asked) is turn:
             # A backend re-yields its open questions after a reconnect, so the platform is not asked twice.
@@ -2557,7 +2568,8 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
             if dropped_turn.session_run is not None:
                 if not self._supports(OP_ANSWER):
                     raise _QuestionCannotReject
-                await self._backend.answer(dropped_turn.conversation, dropped[1], REFUSED_ANSWER)
+                # The no is the dropped turn's: whatever it raises ends that turn, not the one that asks.
+                await self._say_no_or_end(dropped_turn, dropped[1])
         self._questions[asked] = turn
         try:
             await self._ask_where_it_came_from(turn.inbound, question)
