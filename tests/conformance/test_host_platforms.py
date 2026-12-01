@@ -11,6 +11,7 @@ from conformance_kit import ModelTurn, RecordedBackend
 from scripted_backend import ScriptedBackend
 
 from belle_agent.admission.dedup import EventDedupStore
+from belle_agent.backend import Answer
 from belle_agent.host import ConversationHost, HostedPlatform
 from belle_agent.platforms.base import MARK_DONE, MARK_RECEIVED, TRIGGER_DM, InboundAnswer, InboundMessage, InboundStop
 from belle_agent.platforms.loopback import LoopbackPlatform
@@ -83,12 +84,13 @@ async def test_a_stop_or_an_answer_from_another_platform_reaches_no_turn(two):
             await asyncio.sleep(0.01)
     question = next(entry for entry in platforms["north"].log if entry.kind == "question").question
     elsewhere = {"workspace": "W1", "conversation": "D-U1", "sender": "U1"}
+    given = Answer(values=("yes",))
 
     stopped = await platforms["south"].inject(InboundStop(platform="south", message_id="m1", **elsewhere))
-    answered = await platforms["south"].inject(InboundAnswer(platform="south", question_id=question.id, **elsewhere))
+    answered = await platforms["south"].inject(InboundAnswer(platform="south", question_id=question.id, answer=given, **elsewhere))
     assert (stopped, answered) == ("ignored:no-turn-running", "ignored:question-not-waiting")
     assert platforms["south"].log == []
-    assert (await platforms["north"].inject(InboundAnswer(platform="north", question_id=question.id, **elsewhere))).startswith("answered")
+    assert (await platforms["north"].inject(InboundAnswer(platform="north", question_id=question.id, answer=given, **elsewhere))).startswith("answered")
     await host.idle()
 
 
@@ -110,7 +112,7 @@ async def test_two_platforms_may_put_a_question_of_the_same_id_and_each_answer_r
             await asyncio.sleep(0.01)
     asked = {name: next(entry for entry in platform.log if entry.kind == "question").question for name, platform in platforms.items()}
     assert asked["north"].id == asked["south"].id
-    where = {"workspace": "W1", "conversation": "D-U1", "sender": "U1"}
+    where = {"workspace": "W1", "conversation": "D-U1", "sender": "U1", "answer": Answer(values=("yes",))}
 
     for name in ("south", "north"):
         answered = await platforms[name].inject(InboundAnswer(platform=name, question_id=asked[name].id, **where))

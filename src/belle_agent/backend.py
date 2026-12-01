@@ -179,12 +179,24 @@ class Question:
 class Answer:
     """A person's answer: the options or text given, or an approval verdict.
 
-    ``approved=False`` on a question that is not an approval is the host's no, which no person typed: a run
-    that refuses questions, a question that expired, and a question that a newer one pushed out get it.
+    A person's answer always has a value: the host refuses one without. ``approved=False`` with no value is the
+    host's no, which no person gave: a run that refuses questions, a question that expired, and a question that a
+    newer one pushed out get it. :func:`refused_by_host` tells it. A backend checks for it before it reads
+    ``values``, and declines the question or rejects the approval. Where the harness takes a reason, the model
+    reads ``NOT_ANSWERED``.
     """
 
     values: tuple[str, ...] = ()
     approved: bool | None = None
+
+
+#: What the model reads where the host's no declines a question or rejects an approval.
+NOT_ANSWERED = "Nobody answered the question. Go on without its answer."
+
+
+def refused_by_host(answer: Answer) -> bool:
+    """Whether ``answer`` is the host's no, which no person gave."""
+    return answer.approved is False and not answer.values
 
 
 @dataclass(frozen=True)

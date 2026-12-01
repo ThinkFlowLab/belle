@@ -188,8 +188,8 @@ from belle_agent.turn_policy import conversation_key, mid_turn_mode
 
 logger = logging.getLogger(__name__)
 
-#: The host's own no to a backend question that nobody answers. ``approved`` tells it from a typed "reject".
-REFUSED_ANSWER = Answer(values=("reject",), approved=False)
+#: The host's own no to a backend question that nobody answers. No value tells it from a person's "reject".
+REFUSED_ANSWER = Answer(approved=False)
 
 # The bounds the JiuwenSwarm Slack channel applies to the same state.
 MAX_QUEUED_KEYS = 64
@@ -2717,6 +2717,9 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
         return "refused:question-expired"
 
     async def _receive_answer(self, answer: InboundAnswer) -> str:
+        if not answer.answer.values:
+            # An answer with no value is the host's no, which no person gives.
+            return "refused:answer.values is empty; a person's answer names an option or gives text"
         if not self._running:
             return "dropped:host-not-running"
         if not self._sender_allowed(answer.sender, answer.platform):

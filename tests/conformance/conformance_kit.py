@@ -52,6 +52,7 @@ from belle_agent.host import ConversationHost, host_from_config
 from belle_agent.platforms.base import TRIGGER_DM, TRIGGER_NONE, InboundAnswer, InboundMessage, InboundStop
 from belle_agent.scopes import capabilities as scope_capabilities
 from belle_agent.second_brain.backend import SecondBrainBackend, SummaryModel
+from belle_agent.tools.host import APPROVE, REJECT
 
 # The suite names a platform only through its configuration and these records.
 # The platform itself is built from its section, which turns it on.
@@ -290,7 +291,10 @@ class World:
         return self.questions(conversation)
 
     def answer_to(self, shown: Any, *, sender: str = "U1", approved: bool | None = None, values: tuple = ()) -> InboundAnswer:
-        """Build one person's answer to a question the platform showed."""
+        """Build one person's answer to a question the platform showed. A verdict comes with its option, as a
+        platform sends it: an answer with no value is the host's no."""
+        if approved is not None and not values:
+            values = (APPROVE if approved else REJECT,)
         return InboundAnswer(
             platform=self.platform_kit.name,
             workspace=WORKSPACE,

@@ -9,6 +9,7 @@ from belle_agent.backend import Answer
 from belle_agent.host import OUTCOME_POSTED_BY_TOOL
 from belle_agent.platforms.base import TRIGGER_DM, InboundAnswer, InboundMessage
 from belle_agent.platforms.discord.settings import TOKEN_ENV
+from belle_agent.tools.host import APPROVE, REJECT
 
 
 def _message(conversation: str, message_id: str) -> InboundMessage:
@@ -73,7 +74,7 @@ async def approval_through_discord(kit, directory, discord, *, approved: bool) -
 
         answer = InboundAnswer(
             platform="discord", workspace="smoke:direct", conversation=channel,
-            question_id=shown.question.id, sender="42345678901234567", answer=Answer(approved=approved),
+            question_id=shown.question.id, sender="42345678901234567", answer=Answer(values=(APPROVE if approved else REJECT,), approved=approved),
         )
         await world.send(answer)
 

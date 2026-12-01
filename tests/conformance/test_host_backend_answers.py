@@ -1,6 +1,7 @@
 """A backend question stays open until the backend takes its answer, and closes where the backend no longer waits."""
 
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -132,6 +133,18 @@ async def test_a_pushed_out_question_whose_no_fails_ends_its_own_turn_only(tmp_p
         assert list(world.host._questions) == [("loopback", "q2")]
 
 
+async def test_an_answer_with_no_value_is_refused_where_it_enters(tmp_path):
+    async with worlds(Refuses(), tmp_path, LoopbackKit()) as build:
+        world = await build()
+        shown = await _asked(world)
+        no_value = replace(world.answer_to(shown), answer=Answer(approved=False))
+
+        refused = await world.platform.inject(no_value)
+
+        assert refused == "refused:answer.values is empty; a person's answer names an option or gives text"
+        assert world.kit.answers == [] and KEY in world.host._questions
+
+
 async def test_a_second_answer_while_the_first_is_delivered_is_ignored(tmp_path):
     async with worlds(Refuses(), tmp_path, LoopbackKit()) as build:
         world = await build()
@@ -160,7 +173,7 @@ async def test_a_question_expires_after_an_answer_held_across_its_timeout_is_ref
 
         assert (await answering).startswith("undelivered")
         await asyncio.sleep(0.05)
-        assert world.kit.answers[-1][2] == Answer(values=("reject",), approved=False)
+        assert world.kit.answers[-1][2] == Answer(approved=False)
         assert KEY not in world.host._questions
 
 
