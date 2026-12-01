@@ -232,7 +232,9 @@ field also cancels the form, for example `form field count takes a number;
 the person answered 'lots'`. OpenCode can refuse the answers, for example for
 a pattern. Belle then cancels the form with OpenCode's reason. A reply that
 fails in another way keeps the form and its answers, and the last question
-can be answered again.
+can be answered again. When a question of a run expires, when a newer
+question pushes it out, or when the run refuses questions, Belle cancels the
+form, and the model reads that nobody answered.
 
 Only the open turn that asked a question takes its answer. An answer or an
 approval that arrives after that turn ended, or after its question closed,

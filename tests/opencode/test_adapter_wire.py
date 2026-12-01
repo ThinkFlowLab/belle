@@ -24,6 +24,7 @@ from belle_agent.backend import (
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     EVENT_USAGE,
+    NOT_ANSWERED,
     NOT_STEERED,
     OP_ACTIVE,
     OP_ANSWER,
@@ -49,7 +50,7 @@ from belle_agent.backend import (
     TurnScope,
 )
 from belle_agent.config import BelleConfigError, load_config
-from belle_agent.host import host_from_config
+from belle_agent.host import REFUSED_ANSWER, host_from_config
 from belle_agent.integrations.opencode import OpenCodeBackend, OpenCodeError, adapter, wire
 from belle_agent.integrations.opencode.permissions import BUILTIN_ACTIONS, OUT_OF_TURN, TOOL_LEVELS, permission_rules
 from belle_agent.integrations.opencode.pin import OPENCODE_VERSION
@@ -2112,6 +2113,23 @@ async def test_an_answer_that_does_not_fit_its_field_cancels_the_form_with_the_r
 
     assert opencode.form_replies == []
     assert opencode.forms_cancelled == [("frm_q", "form field count takes a number; the person answered 'lots'.")]
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def test_the_hosts_no_cancels_the_form_and_fills_no_field(backend, opencode):
+    stream = await _accepted(backend)
+    _open_form(
+        opencode,
+        {"key": "q0", "type": "boolean", "title": "Ship it?"},
+        {"key": "q1", "type": "string", "title": "Name?"},
+    )
+
+    await backend.answer("c1", (await _question(stream)).id, Answer(values=("yes",)))
+    await backend.answer("c1", (await _question(stream)).id, REFUSED_ANSWER)
+
+    assert opencode.form_replies == []
+    assert opencode.forms_cancelled == [("frm_q", NOT_ANSWERED)]
     opencode.emit("session.execution.succeeded")
     await _rest(stream)
 

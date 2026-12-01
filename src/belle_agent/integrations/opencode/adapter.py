@@ -30,6 +30,7 @@ from belle_agent.backend import (
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     EVENT_USAGE,
+    NOT_ANSWERED,
     NOT_STEERED,
     OP_ACTIVE,
     OP_ANSWER,
@@ -64,6 +65,7 @@ from belle_agent.backend import (
     TurnEvent,
     TurnRequest,
     TurnScope,
+    refused_by_host,
     still_running,
 )
 from belle_agent.integrations.opencode.permissions import TOOL_LEVELS, permission_rules
@@ -697,11 +699,9 @@ def _field_value(item: Mapping[str, Any], answer: Answer) -> Any:
     key, kind, values = item.get("key"), item.get("type"), answer.values
     if kind == "external":
         # OpenCode takes only ``true`` for it: the person says they finished on the page.
-        if answer.approved or [value.strip().lower() for value in values] in (["done"], ["yes"]):
+        if [value.strip().lower() for value in values] in (["done"], ["yes"]):
             return True
         raise ValueError(f"form field {key} needs the person to finish at {item.get('url')}, and they did not say so")
-    if kind == "boolean" and not values and answer.approved is not None:
-        return answer.approved
     if not values:
         return _UNANSWERED
     if len(values) > 1:
@@ -1759,7 +1759,7 @@ class OpenCodeBackend:
     async def _answer_form(self, session: str, turn: "_Turn | None", question_id: str, answer: Answer) -> None:
         """Keep the answer to one field of a form, then ask the next field, or settle the form.
 
-        An answer that does not fit its field cancels the form, and the model reads why.
+        An answer that does not fit its field, and the host's no, cancel the form, and the model reads why.
         """
         forms = turn.forms if turn is not None else {}
         form = next((form for form in forms.values() if form.question is not None and form.question.id == question_id), None)
@@ -1771,6 +1771,10 @@ class OpenCodeBackend:
                 forms[form.id] = form
         if form is None or form.question is None:
             raise QuestionClosed(f"no OpenCode form waits on question {question_id}")
+        if refused_by_host(answer):
+            # The host's no fills no field.
+            await self._cancel_form(session, form.id, NOT_ANSWERED)
+            return
         item = form.fields[form.index]
         try:
             value = _field_value(item, answer)
