@@ -20,6 +20,7 @@ from openjiuwen.harness.workspace.workspace import Workspace
 
 from belle_agent.integrations.jiuwenswarm import agent_runtime
 from belle_agent.integrations.jiuwenswarm.job_delivery_rail import JobDeliveryRail
+from belle_agent.integrations.jiuwenswarm.request_binding import RequestBoundRail
 from belle_agent.integrations.openjiuwen.rails.silence_rail import SilenceRail
 from belle_agent.silence import REPLY_OPTIONAL_KEY, SILENCE_UNSTORED_KEY
 from belle_agent.skills import packaged_skills
@@ -80,7 +81,7 @@ async def test_operator_skill_keeps_precedence_when_belle_plugin_loads(monkeypat
     # The operator's skill of the same name stays, so the plugin supplies every other packaged skill.
     assert "messaging-context" in _PACKAGED
     assert _mounted(adapter) == [name for name in _PACKAGED if name != "messaging-context"]
-    assert [type(rail.params["instance"]) for rail in adapter._instance.spec.rails] == [SilenceRail, JobDeliveryRail]
+    assert [type(rail.params["instance"]) for rail in adapter._instance.spec.rails] == [SilenceRail, JobDeliveryRail, RequestBoundRail]
     assert adapter._skill_rail.skills == [operator_skill]
 
 

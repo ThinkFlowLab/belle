@@ -182,6 +182,43 @@ rules repeat `messaging-context`.
 `platforms.slack.decision_questions_file` customizes questions asked before a chat turn.
 See [Decision questions](../config.md#decision-questions).
 
+#### Tool calls and their request
+
+The AgentServer runs Belle's tools: the Slack, Mattermost, content and
+second-brain tools. Each request that the AgentServer handles writes its
+request ID on the agent rounds that it starts. A round that the agent adds
+for that work, such as a follow-up, keeps the ID. Before any rail that asks
+a person, Belle reads the ID of the call's round. The call runs only while
+that request runs. Otherwise the call runs nothing, and its result has the
+error `turn_ended`:
+
+- A call that comes after its request ended runs nothing, also while a later
+  request of the same session runs. Examples of a later request are a new
+  message, a steered message, a resumed answer and a heartbeat.
+- A call of a request that the AgentServer cancels runs nothing from the time
+  that the cancel reaches the request's task.
+- A call that Belle refused stays refused for the life of the agent session,
+  also when JiuwenSwarm resumes its round under another request.
+- A cron run is a request of its own, so its calls run.
+
+Belle also refuses these calls:
+
+- A call in a `/goal` round, with the error `goal_round`. A goal round runs
+  outside any request.
+- A call from a subagent or a team member that has a copy of Belle's tool,
+  with the error `delegated_agent`. JiuwenSwarm's code subagents get a copy
+  of each tool of their parent.
+
+Belle's permission policy denies each call that Belle refused. Then
+JiuwenSwarm's permission rail does not ask about it, and Belle's write
+confirmation does not ask either. The policy is active where the
+`belle-agent-plugin` extension is linked. Without it, JiuwenSwarm's
+permission rail can ask about a refused call. The call runs nothing,
+whatever the answer.
+
+One limit remains. Belle stops a turn in the Gateway, and the call can run
+until the AgentServer cancels the request.
+
 ### 5. Restart and check
 
 Restart Gateway and AgentServer. Check that Slack Socket Mode connects, the three

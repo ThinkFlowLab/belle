@@ -64,7 +64,7 @@ class _FakeSlackHistoryToolkit:
         self.session_id = session_id
         self.updates.append(self.metadata)
 
-    def get_tools(self) -> list[Any]:
+    def get_tools(self, bind: Any = None) -> list[Any]:
         return list(self.tools)
 
 
@@ -88,7 +88,7 @@ class _FakeSlackNoopToolkit:
     def __init__(self, *, metadata_provider: Any = None, **_: Any) -> None:
         self.metadata_provider = metadata_provider
 
-    def get_tools(self) -> list[Any]:
+    def get_tools(self, bind: Any = None) -> list[Any]:
         return []
 
 

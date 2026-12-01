@@ -63,7 +63,7 @@ class _FakePostToolkit:
         self.metadata_provider = metadata_provider
         type(self).instances.append(self)
 
-    def get_tools(self) -> list[Any]:
+    def get_tools(self, bind: Any = None) -> list[Any]:
         return [
             SimpleNamespace(card=SimpleNamespace(id=f"{name}-1", name=name))
             for name in _TOOL_NAMES
@@ -79,7 +79,7 @@ class _FakeEmptyToolkit:
     def update_runtime_context(self, **_: Any) -> None:
         pass
 
-    def get_tools(self) -> list[Any]:
+    def get_tools(self, bind: Any = None) -> list[Any]:
         return []
 
 

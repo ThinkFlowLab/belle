@@ -16,6 +16,7 @@ from belle_agent.integrations.jiuwenswarm.mattermost_tools import (
     MattermostRuntimeTools,
     mount_mattermost_tools,
 )
+from belle_agent.integrations.jiuwenswarm.request_binding import _OWNED, running_request
 from belle_agent.platforms.mattermost.client import MattermostClient
 from belle_agent.platforms.mattermost.settings import TOKEN_ENV
 from belle_agent.platforms.mattermost.toolkit import WIDENING_TOOLS
@@ -31,6 +32,9 @@ class Agent:
         self.cards: dict[str, object] = {}
         self.rails: list[object] = []
         self.ability_manager = SimpleNamespace(get=self.cards.get)
+
+    def find_rails_by_type(self, types):
+        return [rail for rail in self.rails if isinstance(rail, types)]
 
     async def load_plugin_spec(self, spec):
         tools = [entry.params["instance"] for entry in spec.tools]
@@ -132,10 +136,16 @@ async def test_a_section_that_is_off_mounts_nothing_and_the_agents_plugins_still
     monkeypatch.setenv("BELLE_AGENT_CONFIG_FILE", str(path))
     monkeypatch.delenv(TOKEN_ENV, raising=False)
     registered: list[object] = []
-    services = SimpleNamespace(agent=Agent(), runtime_context=context(), register_runtime_tools=registered.append)
+    contexts: list[object] = []
+    services = SimpleNamespace(agent=Agent(), runtime_context=context(), register_runtime_tools=registered.append,
+                               register_request_context=contexts.append)
     assert await mount_mattermost_tools(services) is None
-    assert not registered
+    assert not registered and not contexts
 
     monkeypatch.setenv(TOKEN_ENV, TOKEN)
     await mount_mattermost_tools(services)
     assert [type(manager) for manager in registered] == [MattermostRuntimeTools]
+    # The requests are tracked once per agent, however many mounts bind them.
+    await mount_mattermost_tools(services)
+    assert contexts == [running_request]
+    assert all(tool.card.id in _OWNED for tool in registered[0]._tools)

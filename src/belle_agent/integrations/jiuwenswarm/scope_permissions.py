@@ -16,6 +16,7 @@ from jiuwenswarm.extensions.sdk.tool_permission_context import (
 
 from belle_agent.config import BelleConfigError
 from belle_agent.integrations.jiuwenswarm.config import load_belle_config
+from belle_agent.integrations.jiuwenswarm.request_binding import refused_now
 from belle_agent.integrations.jiuwenswarm.scopes import register_host_channels
 from belle_agent.integrations.openjiuwen.scopes.permissions import (
     denied_tool_level,
@@ -210,7 +211,10 @@ def restore_operator_approval_overrides(
 
 
 class _ScopedPermissionPolicy:
-    deny_tool = staticmethod(scope_refusal)
+    @staticmethod
+    def deny_tool(tool_name: str) -> str | None:
+        """A call that the request rail refused is denied too, so that nobody is asked about it."""
+        return refused_now(tool_name) or scope_refusal(tool_name)
 
     narrow_config = staticmethod(narrow_permission_config)
     prepare_persist = staticmethod(restore_operator_approval_overrides)

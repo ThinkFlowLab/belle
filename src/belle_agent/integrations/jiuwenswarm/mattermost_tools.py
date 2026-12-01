@@ -12,6 +12,7 @@ from typing import Any
 
 from belle_agent.config import BelleConfigError, load_config, platform_section
 from belle_agent.integrations.jiuwenswarm.mattermost_channel import mattermost_config
+from belle_agent.integrations.jiuwenswarm.request_binding import bind_call, bind_requests
 from belle_agent.integrations.jiuwenswarm.slack_write_confirmation_rail import SlackWriteConfirmationRail
 from belle_agent.integrations.openjiuwen.agent_plugin.load import load_plugin
 from belle_agent.integrations.openjiuwen.tools._binding import bind_tool_definitions
@@ -41,7 +42,7 @@ class MattermostRuntimeTools:
         # The channel's own host starts the servers and stamps each turn with its server. Here they only route.
         platform: Any = MattermostServers(self._members, started_elsewhere=True) if servers else self._members[0]
         (self._toolkit,) = platform.toolkits(self._metadata)
-        self._tools = bind_tool_definitions(self._toolkit)
+        self._tools = bind_tool_definitions(self._toolkit, bind_call)
         self._rail: SlackWriteConfirmationRail | None = None
         self._records: dict[str, Any] = {}
 
@@ -108,4 +109,6 @@ async def mount_mattermost_tools(services: Any) -> None:
     except BelleConfigError as exc:
         logger.info("Belle's Mattermost tools are not mounted: %s", exc)
         return
-    services.register_runtime_tools(MattermostRuntimeTools(services.agent, services.runtime_context, config))
+    manager = MattermostRuntimeTools(services.agent, services.runtime_context, config)
+    await bind_requests(services)
+    services.register_runtime_tools(manager)

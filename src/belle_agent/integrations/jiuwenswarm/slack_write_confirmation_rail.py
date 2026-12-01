@@ -76,6 +76,16 @@ def call_arguments(
     return None
 
 
+def skipped(ctx: AgentCallbackContext, tool_call: ToolCall | None) -> bool:
+    """Whether an earlier rail refused the call: for the whole invocation, or for this call by its id."""
+    extra = getattr(ctx, "extra", None)
+    if not isinstance(extra, dict):
+        return False
+    per_call = extra.get("_skip_tool_calls")
+    call_id = str(getattr(tool_call, "id", "") or "")
+    return bool(extra.get("_skip_tool")) or (isinstance(per_call, dict) and bool(call_id) and call_id in per_call)
+
+
 class SlackWriteConfirmationRail(BaseInterruptRail):
     """Ask the turn's requester before a Slack write widens access.
 
@@ -120,6 +130,9 @@ class SlackWriteConfirmationRail(BaseInterruptRail):
         going to happen teaches them to click through.
         """
         tool_name = str(getattr(ctx.inputs, "tool_name", "") or "")
+        if skipped(ctx, tool_call):
+            # An earlier rail refused the call, such as the request rail: nobody is asked about it.
+            return self.approve()
         if self._owned_cards:
             manager = getattr(getattr(ctx, "agent", None), "ability_manager", None)
             if manager is not None and manager.get(tool_name) is not self._owned_cards.get(tool_name):
@@ -210,4 +223,4 @@ class SlackWriteConfirmationRail(BaseInterruptRail):
         return None
 
 
-__all__ = ["RAIL_PRIORITY", "SlackWriteConfirmationRail", "call_arguments"]
+__all__ = ["RAIL_PRIORITY", "SlackWriteConfirmationRail", "call_arguments", "skipped"]

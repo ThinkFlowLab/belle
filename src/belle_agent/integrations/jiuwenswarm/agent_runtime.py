@@ -8,6 +8,7 @@ from typing import Any
 from openjiuwen.harness.rails import SkillUseRail
 
 from belle_agent.integrations.jiuwenswarm.job_delivery_rail import JobDeliveryRail
+from belle_agent.integrations.jiuwenswarm.request_binding import bind_call, new_request_rail, track_requests
 from belle_agent.integrations.jiuwenswarm.skill_prompt import bind_skill_prompt_provider
 from belle_agent.integrations.jiuwenswarm.slack_runtime_tools import SlackRuntimeTools
 from belle_agent.integrations.openjiuwen.rails.scoped_skill_use_rail import ScopedSkillUseRail, installed_skill_names
@@ -40,6 +41,7 @@ def _second_brain_rail():
             max_total_bytes=int(retrieval.get("max_total_bytes") or 10240),
             config=config,
             backend=SECOND_BRAIN_BACKEND,
+            bind=bind_call,
         )
     except Exception:
         logger.exception("SecondBrainRail creation failed")
@@ -91,9 +93,15 @@ async def mount_plugin(services: Any) -> Any | None:
     from belle_agent.integrations.openjiuwen.agent_plugin.load import plugin_spec
 
     context = services.runtime_context
-    selected_rails = (*rails(services.agent), JobDeliveryRail(lambda: getattr(context, "channel_id", "")))
-    record = await services.load_plugin_spec(plugin_spec(rails=selected_rails, tools=configured_content_tools(services.runtime_context)))
+    bound = new_request_rail(services.agent)
+    selected_rails = (
+        *rails(services.agent), JobDeliveryRail(lambda: getattr(context, "channel_id", "")), *filter(None, (bound,)),
+    )
+    tools = configured_content_tools(services.runtime_context)
+    record = await services.load_plugin_spec(plugin_spec(rails=selected_rails, tools=tools))
     if record is not None:
+        if bound is not None:
+            track_requests(services)
         activate(
             services.agent,
             services.register_request_context,

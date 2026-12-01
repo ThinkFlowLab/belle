@@ -67,7 +67,7 @@ async def test_generic_toolkit_is_reused_with_current_request_metadata(
             self.metadata_provider = metadata_provider
             created.append(self)
 
-        def get_tools(self):
+        def get_tools(self, bind=None):
             return [SimpleNamespace(card=SimpleNamespace(name="test_tool"))]
 
     await adapter._mount_slack_toolkit("test", Toolkit, lambda: metadata)

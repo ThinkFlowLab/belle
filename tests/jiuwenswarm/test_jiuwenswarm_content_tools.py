@@ -31,6 +31,7 @@ async def test_native_plugin_registers_global_content_tools(monkeypatch):
     monkeypatch.setattr(native, "configured_content_tools", lambda context: tools)
     monkeypatch.setattr(agent_runtime, "rails", lambda agent: ())
     monkeypatch.setattr(agent_runtime, "activate", lambda *args: None)
+    monkeypatch.setattr(agent_runtime, "new_request_rail", lambda _agent: None)
     seen = []
 
     async def load(spec):

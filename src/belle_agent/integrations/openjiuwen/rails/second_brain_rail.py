@@ -14,6 +14,7 @@ from openjiuwen.harness.prompts.prompt_attachment_manager import (
 from openjiuwen.harness.rails.base import DeepAgentRail
 
 from belle_agent.integrations.openjiuwen.second_brain.tools import create_second_brain_tools
+from belle_agent.integrations.openjiuwen.tools._binding import Bind
 from belle_agent.second_brain.backend import SecondBrainBackend
 from belle_agent.second_brain.index import get_second_brain_manager
 from belle_agent.second_brain.recall import SYSTEM_INSTRUCTIONS, SecondBrainRecall, query_text
@@ -39,6 +40,7 @@ class SecondBrainRail(SecondBrainRecall, DeepAgentRail):
         max_total_bytes: int = 10240,
         config: dict[str, Any] | None = None,
         backend: SecondBrainBackend | None = None,
+        bind: Bind | None = None,
     ) -> None:
         super().__init__(
             corpus_dir=corpus_dir, top_k=top_k, min_score=min_score,
@@ -52,6 +54,7 @@ class SecondBrainRail(SecondBrainRecall, DeepAgentRail):
         self._recalled: str | None = None
         self._owned_tool_cards: dict[str, Any] = {}
         self._tool_ctx: SecondBrainToolContext | None = None
+        self._bind = bind
 
     def init(self, agent) -> None:
         super().init(agent)
@@ -92,7 +95,7 @@ class SecondBrainRail(SecondBrainRecall, DeepAgentRail):
             config=self._config,
             backend=self._backend,
         )
-        for tool in create_second_brain_tools(self._tool_ctx):
+        for tool in create_second_brain_tools(self._tool_ctx, self._bind):
             card = getattr(tool, "card", None)
             if card is None:
                 continue

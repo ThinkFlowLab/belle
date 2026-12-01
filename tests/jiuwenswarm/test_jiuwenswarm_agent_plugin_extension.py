@@ -54,6 +54,7 @@ async def test_extension_registers_mount_and_mount_activates(monkeypatch):
 
     monkeypatch.setattr(runtime, "rails", lambda _agent: (object(),))
     monkeypatch.setattr(runtime, "activate", lambda *_args: activated.append(True))
+    monkeypatch.setattr(runtime, "new_request_rail", lambda _agent: None)
     activated = []
     specs = []
 
@@ -80,6 +81,7 @@ async def test_the_mount_refuses_a_job_for_the_channel_of_the_request_in_flight(
 
     monkeypatch.setattr(runtime, "rails", lambda _agent: ())
     monkeypatch.setattr(runtime, "activate", lambda *_args: None)
+    monkeypatch.setattr(runtime, "new_request_rail", lambda _agent: None)
     specs = []
 
     async def load(spec):

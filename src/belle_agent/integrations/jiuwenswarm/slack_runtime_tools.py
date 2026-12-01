@@ -5,6 +5,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+from belle_agent.integrations.jiuwenswarm.request_binding import bind_call
 from belle_agent.integrations.jiuwenswarm.slack_bookmarks import SlackBookmarkToolkit, slack_bookmark_request_metadata
 from belle_agent.integrations.jiuwenswarm.slack_canvases import SlackCanvasToolkit, slack_canvas_request_metadata
 from belle_agent.integrations.jiuwenswarm.slack_directory import SlackDirectoryToolkit, slack_find_request_metadata
@@ -80,7 +81,7 @@ class SlackRuntimeTools:
                 metadata_provider=self._get_slack_history_request_metadata,
                 session_id_provider=self._get_slack_history_session_id,
             )
-            self._slack_history_tools = self._slack_history_toolkit.get_tools()
+            self._slack_history_tools = self._slack_history_toolkit.get_tools(bind_call)
             await self._register_slack_tool_cards(self._slack_history_tools)
             return
 
@@ -121,7 +122,7 @@ class SlackRuntimeTools:
             return
         if name not in self._slack_toolkits:
             toolkit = toolkit_type(metadata_provider=metadata_provider)
-            tools = toolkit.get_tools()
+            tools = toolkit.get_tools(bind_call)
             if tools and name in {"canvas", "list", "scheduled"}:
                 names = (
                     frozenset({"schedule_slack_message", "cancel_slack_scheduled_message"})
@@ -168,7 +169,7 @@ class SlackRuntimeTools:
             toolkit = SlackPostToolkit(
                 metadata_provider=self._get_slack_post_request_metadata,
             )
-            tools = toolkit.get_tools()
+            tools = toolkit.get_tools(bind_call)
             if not await self._register_slack_write_rail(toolkit, tools):
                 logger.error("Slack posting tools unavailable: confirmation rail registration failed")
                 return

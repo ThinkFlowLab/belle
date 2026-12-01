@@ -88,7 +88,7 @@ class _FakeToolkit:
     def update_runtime_context(self, *, metadata: dict[str, Any] | None = None) -> None:
         self.metadata = dict(metadata or {})
 
-    def get_tools(self) -> list[Any]:
+    def get_tools(self, bind: Any = None) -> list[Any]:
         return list(self.tools)
 
 
@@ -115,7 +115,7 @@ class _FakeNoopToolkit:
     def __init__(self, **_: Any) -> None:
         pass
 
-    def get_tools(self) -> list[Any]:
+    def get_tools(self, bind: Any = None) -> list[Any]:
         return []
 
 

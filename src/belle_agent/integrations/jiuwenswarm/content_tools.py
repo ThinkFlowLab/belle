@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from belle_agent.integrations.jiuwenswarm.config import load_belle_config
+from belle_agent.integrations.jiuwenswarm.request_binding import bind_call
 from belle_agent.integrations.jiuwenswarm.slack_history import (
     SlackSessionTeamMixin,
     shared_slack_workspaces,
@@ -45,4 +46,4 @@ class _Attachments:
 def configured_content_tools(context: Any) -> tuple[Any, ...]:
     """Register configured content operations for every native request channel."""
     toolkit = content_toolkit_from_config(load_belle_config(), _Attachments(context))
-    return content_tools(toolkit) if toolkit is not None else ()
+    return content_tools(toolkit, bind_call) if toolkit is not None else ()
