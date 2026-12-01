@@ -59,7 +59,7 @@ class Host:
     def scoped_model(self, at):
         return ""
 
-    async def catalog(self):
+    async def catalog(self, kinds=None):
         return Catalog(skills=({"name": "notes", "description": "Keep notes.", "installed": True},),
                        subagents=("reviewer",), models=ConfiguredModels(names=("fast", "deep")))
 

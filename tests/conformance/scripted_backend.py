@@ -128,6 +128,8 @@ class ScriptedBackend:
         self.steered: list[TurnRequest] = []
         #: How many of the last messages steered into a turn the turn does not read.
         self.unread_steers = 0
+        #: The kinds each catalog read asked for, ``None`` for all of them.
+        self.asked_kinds: list[frozenset[str] | None] = []
         #: Tool results in call order, as the model would read them.
         self.results: list[str] = []
         self.answers: list[tuple[str, str, Answer]] = []
@@ -326,6 +328,7 @@ class ScriptedBackend:
         return sorted(self._running)
 
     async def catalog(self, kinds=None) -> Catalog:
+        self.asked_kinds.append(None if kinds is None else frozenset(kinds))
         if isinstance(self.listed, Exception):
             raise self.listed
         return self.listed

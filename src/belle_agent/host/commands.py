@@ -22,7 +22,7 @@ message), and ``started_at`` or ``queued_at`` on the monotonic clock.
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any
 
 from belle_agent.backend import OP_STEER, BackendCapabilities, Catalog, TurnScope
@@ -201,7 +201,9 @@ class HostCommands:
         """The model a scope selects there, which no choice of a person's replaces."""
         return str(self._settle(at, SECTION_AGENT).get("model_name") or "").strip()
 
-    async def catalog(self, *, timeout: float = CATALOG_TIMEOUT_SECONDS) -> Catalog | None:
+    async def catalog(
+        self, kinds: Collection[str] | None = None, *, timeout: float = CATALOG_TIMEOUT_SECONDS,
+    ) -> Catalog | None:
         """Read what the backend lists. ``None``: it lists nothing, or did not answer in time.
 
         It is also the only question a command can put to a backend, so a status reads it as the health check.
@@ -212,7 +214,7 @@ class HostCommands:
         if not capabilities.catalog:
             return None
         try:
-            return await asyncio.wait_for(self._backend.catalog(), timeout)
+            return await asyncio.wait_for(self._backend.catalog(kinds), timeout)
         except Exception as exc:  # noqa: BLE001 - a catalog that cannot be read ends one command, not the host
             # The type only: a backend's error can quote what it was reading.
             logger.warning(

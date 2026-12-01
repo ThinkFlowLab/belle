@@ -211,7 +211,7 @@ class CommandAnswers:
         async def answer_lines(lines: list[str], reply: Callable[..., Any]) -> None:
             await reply("\n".join(lines))
 
-        catalog = await host.catalog()
+        catalog = await host.catalog(kinds=(CATALOG_MODELS,))
         outcome = await run_models_command(
             sub, arguments,
             models=catalog.models if catalog is not None else ConfiguredModels(),
@@ -225,7 +225,7 @@ class CommandAnswers:
     @staticmethod
     async def _list(host: Host, at: InboundMessage, words: tuple[str, ...]) -> tuple[str, str]:
         kind = words[0]
-        catalog = await host.catalog()
+        catalog = await host.catalog(kinds=(kind,))
         if catalog is None:
             return CATALOG_UNREAD.format(kind=kind), f"failed:{kind}-list-unavailable"
         if kind in catalog.unread:
@@ -250,7 +250,7 @@ class CommandAnswers:
         if len(parts) < 2:
             return usage_text(sub, command), f"refused:{kind}-use-usage"
         name, task = parts
-        catalog = await host.catalog()
+        catalog = await host.catalog(kinds=(kind,))
         if catalog is None:
             return CATALOG_UNREAD.format(kind=kind), f"failed:{kind}-list-unavailable"
         if kind in catalog.unread:

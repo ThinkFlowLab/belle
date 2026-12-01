@@ -22,7 +22,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
-from belle_agent.backend import CATALOG_EXPERTS, TurnScope
+from belle_agent.backend import CATALOG_EXPERTS, CATALOG_MODELS, TurnScope
 from belle_agent.commands import grammar as command_grammar
 from belle_agent.commands.surface import harness_silence
 from belle_agent.models import ConfiguredModels
@@ -270,7 +270,7 @@ class SlackConnectorCommands(SlackCommandInteractions):
         scoped = self._slash_scoped_params(
             invocation.channel_id, invocation.user_id, self._chat_type(invocation.channel_id), invocation.team_id
         )
-        catalog = await self._host.catalog()
+        catalog = await self._host.catalog(kinds=(kind,))
         if catalog is None or kind in catalog.unread:
             return None, scoped, catalog is None
         if kind == CATALOG_EXPERTS:
@@ -285,7 +285,7 @@ class SlackConnectorCommands(SlackCommandInteractions):
         return command_grammar.catalog_caveat(kind, narrowed, self._host.backend_capabilities)
 
     async def _slash_models(self) -> ConfiguredModels:
-        catalog = await self._host.catalog()
+        catalog = await self._host.catalog(kinds=(CATALOG_MODELS,))
         return catalog.models if catalog is not None else ConfiguredModels()
 
     def _slash_scoped_model(self, invocation: Invocation, chat_type: str) -> str:
