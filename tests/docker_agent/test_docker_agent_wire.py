@@ -27,6 +27,7 @@ from belle_agent.backend import (
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     EVENT_USAGE,
+    NOT_ANSWERED,
     NOT_STEERED,
     OP_CONTINUE,
     OP_FORGET,
@@ -40,6 +41,7 @@ from belle_agent.backend import (
     TurnScope,
 )
 from belle_agent.config import BelleConfigError
+from belle_agent.host import REFUSED_ANSWER
 from belle_agent.integrations.docker_agent import DockerAgentBackend, DockerAgentError, adapter, elicitation, hooks
 from belle_agent.integrations.docker_agent.wire import Wire
 from belle_agent.tools.content import ContentToolkit
@@ -807,11 +809,12 @@ async def test_a_call_held_for_a_person_is_one_approval_and_the_answer_resumes_o
         return [*_started(), confirmation, {"type": "agent_choice", "session_id": "s1", "content": "done"}, STOPPED]
 
     # The second turn's call is a subagent's: it asks in the turn, and the turn's session resumes.
-    fake = FakeDockerAgent(held("root"), held("helper"))
+    fake = FakeDockerAgent(held("root"), held("helper"), held("root"))
     backend = await _started_backend(fake)
     asked = []
     try:
-        for request_id, answer in (("r1", Answer(approved=True)), ("r2", Answer(values=(REJECT,)))):
+        answers = (("r1", Answer(approved=True)), ("r2", Answer(values=(REJECT,))), ("r3", REFUSED_ANSWER))
+        for request_id, answer in answers:
             async for event in backend.run_turn(TurnRequest(conversation="c1", request_id=request_id, text="hi")):
                 if event.kind == EVENT_QUESTION:
                     asked.append(event.question)
@@ -829,10 +832,11 @@ async def test_a_call_held_for_a_person_is_one_approval_and_the_answer_resumes_o
     expected = Question(
         id="call_1", text=f"Allow echo: {arguments}", options=(APPROVE, REJECT), kind=APPROVAL, tool="echo"
     )
-    assert asked == [expected, expected]
+    assert asked == [expected, expected, expected]
     assert [(method, path, body) for method, path, body in fake.calls if path.endswith("/resume")] == [
         ("POST", "/sessions/s1/resume", {"confirmation": "approve"}),
         ("POST", "/sessions/s1/resume", {"confirmation": "reject", "reason": adapter.REFUSED}),
+        ("POST", "/sessions/s1/resume", {"confirmation": "reject", "reason": NOT_ANSWERED}),
     ]
 
 
@@ -1523,7 +1527,7 @@ async def test_an_elicitation_is_one_question_and_its_answer_goes_to_the_turns_s
     # The log carries each elicitation too, and each is asked once.
     fake.log["s1"] = [[event for event in turn if event.get("type") == "elicitation_request"]]
     backend = await _started_backend(fake)
-    answers = iter([Answer(values=("blue",)), Answer(values=("Ada",)), Answer(values=("reject",), approved=False)])
+    answers = iter([Answer(values=("blue",)), Answer(values=("Ada",)), REFUSED_ANSWER])
     asked = []
     try:
         async for event in backend.run_turn(TurnRequest(conversation="c1", request_id="r1", text="hi")):

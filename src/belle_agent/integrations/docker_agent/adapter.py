@@ -34,6 +34,7 @@ from belle_agent.backend import (
     EVENT_TOOL_CALLED,
     EVENT_TOOL_RESULT,
     EVENT_USAGE,
+    NOT_ANSWERED,
     NOT_STEERED,
     OP_ACTIVE,
     OP_ANSWER,
@@ -61,6 +62,7 @@ from belle_agent.backend import (
     TurnRequest,
     TurnScope,
     read_data_uri,
+    refused_by_host,
     still_running,
 )
 from belle_agent.hook_server import HookServer
@@ -114,7 +116,7 @@ STREAM_LOST = "Docker Agent ended the turn's stream before the turn ended."
 #: The answer Belle gives in the session to the message of a turn that ended before its own answer.
 INTERRUPTED = "This turn was interrupted before it gave an answer."
 TOOLS_MISSING = "Belle's tools did not start in Docker Agent, so the turn was stopped"
-#: Docker Agent tells the model this after its own words for a refused call.
+#: Docker Agent tells the model this after its own words for a call that a person refused.
 REFUSED = "A person in the conversation refused it."
 #: Docker Agent resumes a held call with no call id, so the answer to one of two held calls could run the other.
 TWO_APPROVALS = (
@@ -927,7 +929,8 @@ class DockerAgentBackend:
             raise QuestionClosed(f"Docker Agent no longer waits on question {question_id}")
         asked = waiting[1]
         if asked is None:
-            body = {"confirmation": "approve"} if approves(answer) else {"confirmation": "reject", "reason": REFUSED}
+            reason = NOT_ANSWERED if refused_by_host(answer) else REFUSED
+            body = {"confirmation": "approve"} if approves(answer) else {"confirmation": "reject", "reason": reason}
             # Docker Agent may hold the next call as soon as it has this answer, before the post returns.
             del turn.waiting[question_id]
             try:
@@ -936,7 +939,8 @@ class DockerAgentBackend:
                 turn.waiting[question_id] = waiting
                 raise
             return
-        if answer.approved is False:
+        if refused_by_host(answer):
+            # Docker Agent takes no reason with a decline.
             action, content = "decline", None
         else:
             try:

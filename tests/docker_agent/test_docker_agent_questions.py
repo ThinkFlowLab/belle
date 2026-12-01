@@ -108,7 +108,8 @@ async def test_the_hosts_no_declines_and_the_turn_goes_on(build_world, model):
     await world.platform.inject(world.message(text, conversation="C1"))
     (shown,) = await world.wait_question(conversation="C1")
 
-    await world.send(world.answer_to(shown, values=("reject",), approved=False))
+    turn = next(turn for (_, asked), turn in world.host._questions.items() if asked == shown.question.id)
+    await world.host._say_no(turn, shown.question.id)
     await world.host.idle()
 
     assert _result(model, text) == {"action": "decline"}

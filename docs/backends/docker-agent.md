@@ -119,7 +119,8 @@ A scope applies on this backend as follows:
   checks every tool call, Docker Agent's own tools included, through the agent YAML's `tool_guard` hook. A
   call of a tool at `ask` waits for a person. Belle asks in the conversation of the turn, and the `clicks`
   rule says who can answer. An approval runs the call. A refusal tells the model that a person refused the
-  call, and the turn continues. The call waits on the open stream of the turn, for as long as the turn can
+  call, and the turn continues. When nobody answers, as when a question of a run expires, Belle refuses the
+  call and tells the model that nobody answered. The call waits on the open stream of the turn, for as long as the turn can
   run. If the stream breaks while the call waits, the turn fails and the call does not run.
 - Tools of another platform: on a host with several platforms, the scope of a turn sets each tool that
   only another platform serves to `deny`. The model still sees these tools listed, because a session
