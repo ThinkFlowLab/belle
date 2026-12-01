@@ -101,6 +101,8 @@ INSTRUCTION_KEY = "belle"
 # The ids that tell a tool approval from an invented form.
 PERMISSION_ID_PREFIX = "per"
 FORM_ID_PREFIX = "frm_"
+#: OpenCode's answers for a permission or a form that it no longer has, or that was settled: not found, conflict.
+CLOSED_STATUSES = frozenset({404, 409})
 # A subagent's call carries its own session id. Its conversation is that of the session it descends from.
 MAX_SESSION_DEPTH = 4
 # OpenCode's built-in tool that runs a subagent in a child session, and the argument that names the subagent's type.
@@ -360,6 +362,11 @@ def translate(event: Mapping[str, Any], turn: _Turn) -> TurnEvent | None:
                 return None
             turn.asked.add(form.question.id)
             return TurnEvent(EVENT_QUESTION, question=form.question)
+        case "permission.replied":
+            # Settled by any reply, Belle's or another client's. A reject settles each pending ask of its message.
+            turn.asked.discard(data.get("requestID"))
+        case "form.replied" | "form.cancelled":
+            turn.forms.pop(data.get("id"), None)
     return None
 
 
@@ -1742,7 +1749,8 @@ class OpenCodeBackend:
         Only the open turn that asked a question takes its answer. One that comes after that turn ended, or after
         its question closed, sends nothing and raises :class:`QuestionClosed`, even while a later turn runs in the
         session, so no tool call and no question goes on after its turn. A form that :meth:`ask` made waits on no
-        turn.
+        turn. OpenCode's own "not found" or "already settled" raises :class:`QuestionClosed`. Any other failure
+        raises :class:`BackendError`, and the question still waits.
         """
         session = session_id(self._namespace, conversation)
         turn = self._turns.get(session)
@@ -1750,11 +1758,26 @@ class OpenCodeBackend:
             invented = question_id in self._invented
             if not invented and (turn is None or turn.closed or question_id not in turn.asked):
                 raise QuestionClosed(f"no open OpenCode turn waits on question {question_id}")
-            if question_id.startswith(PERMISSION_ID_PREFIX):
-                decision = "once" if approves(answer) else "reject"
-                await self._wire.call("POST", f"/api/session/{session}/permission/{question_id}/reply", {"decision": decision})
-            elif question_id.startswith(FORM_ID_PREFIX):
-                await self._answer_form(session, None if invented else turn, question_id, answer)
+            try:
+                await self._deliver(session, turn, invented, question_id, answer)
+            except WireError as exc:
+                if exc.status not in CLOSED_STATUSES:
+                    raise BackendError(f"OpenCode did not take the answer to {question_id}: {exc}") from exc
+                if turn is not None:
+                    turn.asked.discard(question_id)
+                    turn.forms.pop(_form_id(question_id), None)
+                self._invented.discard(_form_id(question_id))
+                raise QuestionClosed(f"OpenCode no longer waits on question {question_id}: {exc}") from None
+            except httpx.HTTPError as exc:
+                raise BackendError(f"OpenCode did not take the answer to {question_id}: {exc}") from exc
+
+    async def _deliver(self, session: str, turn: "_Turn | None", invented: bool, question_id: str, answer: Answer) -> None:
+        """Send an answer that a turn waits on, or that answers a form :meth:`ask` made."""
+        if question_id.startswith(PERMISSION_ID_PREFIX):
+            decision = "once" if approves(answer) else "reject"
+            await self._wire.call("POST", f"/api/session/{session}/permission/{question_id}/reply", {"decision": decision})
+        elif question_id.startswith(FORM_ID_PREFIX):
+            await self._answer_form(session, None if invented else turn, question_id, answer)
 
     async def _answer_form(self, session: str, turn: "_Turn | None", question_id: str, answer: Answer) -> None:
         """Keep the answer to one field of a form, then ask the next field, or settle the form.

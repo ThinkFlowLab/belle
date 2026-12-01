@@ -240,7 +240,11 @@ Only the open turn that asked a question takes its answer. An answer or an
 approval that arrives after that turn ended, or after its question closed,
 sends nothing, also while a later turn runs in the same session, so OpenCode
 does not go on with the call that waits for it. Belle does not report such an
-answer as delivered. The end of a turn waits for an answer that is being sent.
+answer as delivered. OpenCode can settle a question without Belle: another
+client answers it, or the reject of one permission rejects each other pending
+permission of the same message. Belle then takes the question as closed, also
+when OpenCode answers that it no longer has it. An answer that OpenCode does
+not take for another reason leaves the question open for another answer. The end of a turn waits for an answer that is being sent.
 After a lost connection, Belle shows the open question of each form again.
 After a restart, it asks each form again from its first field, because the
 answers given before the restart are gone.

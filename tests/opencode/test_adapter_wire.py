@@ -58,7 +58,7 @@ from belle_agent.integrations.opencode.sessions import message_id, session_id
 from belle_agent.integrations.opencode.settings import create_backend
 from belle_agent.platforms.base import InboundMessage
 from belle_agent.tools.content import ContentToolkit
-from belle_agent.tools.host import BoundTurn, ToolHost
+from belle_agent.tools.host import APPROVE, REJECT, BoundTurn, ToolHost
 from belle_agent.tools.server import PATH
 
 KEY = "sk-the-provider-key"
@@ -123,6 +123,8 @@ class FakeOpenCode:
         self.form_reply_statuses: list[int] = []
         #: A form cancel answers each status here first, in order.
         self.form_cancel_statuses: list[int] = []
+        #: A permission reply answers each status here first, in order.
+        self.permission_reply_statuses: list[int] = []
         #: Whether a steered prompt waits in the inbox until ``deliver`` hands it over, and the ids taken back.
         self.hold_steers = False
         self.inbox: dict[str, dict] = {}
@@ -286,6 +288,8 @@ class FakeOpenCode:
             self.form_replies.append((form_id, body))
             return httpx.Response(204)
         if "/permission/" in path and path.endswith("/reply"):
+            if self.permission_reply_statuses:
+                return httpx.Response(self.permission_reply_statuses.pop(0), json={"message": "not found"})
             self.permission_replies.append((path.split("/")[5], (body or {}).get("decision")))
             if "message" in (body or {}):
                 self.permission_messages.append((path.split("/")[5], body["message"]))
@@ -2256,12 +2260,83 @@ async def test_a_reply_that_fails_keeps_the_form_and_its_answers_for_another_ans
     question = await _question(stream)
     opencode.form_reply_statuses = [503]
 
-    with pytest.raises(adapter.WireError):
+    with pytest.raises(BackendError):
         await backend.answer("c1", question.id, Answer(values=("Ada",)))
     assert [shown.id for shown in await backend.pending("c1")] == ["frm_q"]
     await backend.answer("c1", question.id, Answer(values=("Ada",)))
 
     assert opencode.form_replies == [("frm_q", {"answer": {"q0": "Ada"}})]
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def _permissions(stream, opencode, *ids: str) -> None:
+    for permission in ids:
+        opencode.emit("permission.asked", C1, id=permission, action="shell", resources=["ls"])
+        assert (await _question(stream)).id == permission
+
+
+async def test_a_reject_that_settles_its_batch_closes_the_other_questions(backend, opencode):
+    stream = await _accepted(backend)
+    await _permissions(stream, opencode, "per_a", "per_b")
+
+    await backend.answer("c1", "per_a", Answer(values=(REJECT,), approved=False))
+    # OpenCode rejects each pending ask of the same message with it, and says so for each.
+    opencode.emit("permission.replied", C1, requestID="per_a", reply="reject")
+    opencode.emit("permission.replied", C1, requestID="per_b", reply="reject")
+    await _permissions(stream, opencode, "per_c")  # the events before it are read
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", "per_b", Answer(values=(APPROVE,), approved=True))
+
+    assert opencode.permission_replies == [("per_a", "reject")]
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def test_a_question_that_opencode_no_longer_has_is_closed(backend, opencode):
+    stream = await _accepted(backend)
+    await _permissions(stream, opencode, "per_gone")
+    _open_form(opencode, {"key": "q0", "type": "string", "title": "Name?"})
+    form = await _question(stream)
+    opencode.permission_reply_statuses = [404]
+    opencode.form_cancel_statuses = [409]
+
+    for question in ("per_gone", form.id):
+        with pytest.raises(QuestionClosed):
+            await backend.answer("c1", question, REFUSED_ANSWER)
+        # Belle forgets it, and sends nothing for it again.
+        with pytest.raises(QuestionClosed):
+            await backend.answer("c1", question, REFUSED_ANSWER)
+
+    assert opencode.permission_replies == [] and opencode.forms_cancelled == []
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def test_a_reply_that_fails_otherwise_leaves_the_permission_waiting(backend, opencode):
+    stream = await _accepted(backend)
+    await _permissions(stream, opencode, "per_a")
+    opencode.permission_reply_statuses = [503]
+
+    with pytest.raises(BackendError):
+        await backend.answer("c1", "per_a", Answer(values=(APPROVE,), approved=True))
+    await backend.answer("c1", "per_a", Answer(values=(APPROVE,), approved=True))
+
+    assert opencode.permission_replies == [("per_a", "once")]
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+
+
+async def test_a_form_that_opencode_settled_is_closed(backend, opencode):
+    stream = await _accepted(backend)
+    _open_form(opencode, {"key": "q0", "type": "string", "title": "Name?"})
+    question = await _question(stream)
+    opencode.emit("form.cancelled", C1, id="frm_q")
+    await _permissions(stream, opencode, "per_c")  # the events before it are read
+
+    with pytest.raises(QuestionClosed):
+        await backend.answer("c1", question.id, Answer(values=("Ada",)))
+    assert opencode.form_replies == [] and opencode.forms_cancelled == []
     opencode.emit("session.execution.succeeded")
     await _rest(stream)
 
@@ -2272,7 +2347,7 @@ async def test_a_cancel_that_fails_keeps_the_form_for_another_answer(backend, op
     question = await _question(stream)
     opencode.form_cancel_statuses = [503]
 
-    with pytest.raises(adapter.WireError):
+    with pytest.raises(BackendError):
         await backend.answer("c1", question.id, Answer(values=("lots",)))
     assert [shown.id for shown in await backend.pending("c1")] == ["frm_q"]
     await backend.answer("c1", question.id, Answer(values=("lots",)))
