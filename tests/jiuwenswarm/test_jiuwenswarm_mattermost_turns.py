@@ -23,6 +23,7 @@ from belle_agent.backend import (
     EVENT_TOOL_RESULT,
     NOT_ANSWERED,
     Answer,
+    QuestionClosed,
     TurnRequest,
     TurnScope,
 )
@@ -452,3 +453,92 @@ async def test_a_catalog_of_the_models_alone_asks_the_agent_server_nothing() -> 
     turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS, models=lambda: ConfiguredModels(("deep",)))
     catalog = await turns.catalog(kinds={"models"})
     assert (catalog.models, catalog.unread, gateway.routed) == (ConfiguredModels(("deep",)), {}, [])
+
+
+@pytest.mark.parametrize("read", [True, False], ids=["end-read", "end-queued"])
+async def test_an_answer_to_a_turn_that_ended_raises_question_closed_and_sends_nothing(read) -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, PERMISSION))
+    assert (await first).kind == EVENT_QUESTION
+    turns.deliver(event("p1", EventType.CHAT_ERROR, {"content": "gone"}))
+    if read:
+        assert (await events.__anext__()).kind == EVENT_FAILED
+    # Closed as soon as the end arrives, whether or not the host has read it: a resume would run outside any turn.
+    with pytest.raises(QuestionClosed):
+        await turns.answer(SESSION, "q1", Answer(values=("Allow once",)))
+    assert len(gateway.routed) == 1
+    await events.aclose()
+
+
+async def test_an_answer_the_gateway_does_not_take_leaves_the_question_open() -> None:
+    gateway = Gateway()
+    failing = True
+
+    async def route(msg: Message) -> None:
+        if failing and msg.req_method == ReqMethod.CHAT_SEND and msg.id != "p1":
+            raise ConnectionError("the Gateway is gone")
+        await gateway.route(msg)
+
+    turns = JiuwenSwarmTurns(route, **TURN_KEYS)
+    events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, PERMISSION))
+    assert (await first).kind == EVENT_QUESTION
+    with pytest.raises(ConnectionError):
+        await turns.answer(SESSION, "q1", Answer(values=("Allow once",)))
+    failing = False
+    # The question still waits, and the turn still ends with its own final.
+    await turns.answer(SESSION, "q1", Answer(values=("Allow once",)))
+    turns.deliver(event(str(gateway.routed[-1].id), EventType.CHAT_FINAL, {"content": "done"}))
+    assert (await events.__anext__()).kind == EVENT_SUCCEEDED
+    await events.aclose()
+
+
+@pytest.mark.parametrize("end", ["stop", "channel-stop"])
+async def test_a_click_after_the_turn_was_stopped_sends_nothing(end) -> None:
+    gateway = Gateway()
+    turns = JiuwenSwarmTurns(gateway.route, **TURN_KEYS)
+    events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, PERMISSION))
+    assert (await first).kind == EVENT_QUESTION
+    if end == "stop":
+        assert await turns.cancel(SESSION)
+    else:
+        await turns.close()
+    routed = len(gateway.routed)
+    # Before the host has read the end of the turn.
+    with pytest.raises(QuestionClosed):
+        await turns.answer(SESSION, "q1", Answer(values=("Allow once",)))
+    assert len(gateway.routed) == routed
+    assert (await events.__anext__()).terminal
+    await events.aclose()
+
+
+async def test_an_answer_on_its_way_as_the_turn_ends_is_sent_before_the_end_and_a_later_one_is_refused() -> None:
+    gateway = Gateway()
+    held = asyncio.Event()
+
+    async def route(msg: Message) -> None:
+        if msg.params.get("request_id") == "q1":
+            await held.wait()
+        await gateway.route(msg)
+
+    turns = JiuwenSwarmTurns(route, **TURN_KEYS)
+    events, first = await started(turns, gateway, request())
+    turns.deliver(event("p1", EventType.CHAT_ASK_USER_QUESTION, PERMISSION))
+    assert (await first).kind == EVENT_QUESTION
+    answering = asyncio.ensure_future(turns.answer(SESSION, "q1", Answer(values=("Allow once",))))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    # Stopped while the resume is on its way: the cancel waits for it, and so ends what it resumed.
+    stopping = asyncio.ensure_future(turns.cancel(SESSION))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not stopping.done()
+    held.set()
+    await answering
+    assert await stopping
+    assert [sent.req_method for sent in gateway.routed] == [ReqMethod.CHAT_SEND, ReqMethod.CHAT_SEND, ReqMethod.CHAT_CANCEL]
+    assert (await events.__anext__()).kind == EVENT_INTERRUPTED
+    await events.aclose()

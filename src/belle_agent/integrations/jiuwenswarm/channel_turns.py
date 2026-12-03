@@ -48,6 +48,7 @@ from belle_agent.backend import (
     ExpertDetail,
     PeekHistoryPart,
     Question,
+    QuestionClosed,
     ToolHost,
     TurnEvent,
     TurnRequest,
@@ -197,6 +198,11 @@ class _Running:
     stepped: bool = False
     #: The answer text of each of the turn's requests, by request id.
     texts: dict[str, StepText] = field(default_factory=dict)
+    #: The turn has ended: an answer to one of its questions is not sent, since a resume would run outside any turn.
+    #: Set at once on every end. An answer checks it and is routed under ``lock``, which the end of the turn takes
+    #: before it forgets the turn, so an answer is either sent before the end or refused after it.
+    closed: bool = False
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class JiuwenSwarmTurns:
@@ -327,6 +333,7 @@ class JiuwenSwarmTurns:
     async def close(self) -> None:
         """End each running turn: the channel stopped."""
         for running in self._running.values():
+            running.closed = True
             running.events.put_nowait(TurnEvent(EVENT_FAILED, text="The channel stopped before the turn ended."))
 
     def _message(self, request: TurnRequest, request_id: str, method: ReqMethod, params: dict[str, Any], *, stream: bool) -> Message:
@@ -387,8 +394,11 @@ class JiuwenSwarmTurns:
                 if event.terminal:
                     return
         finally:
-            if self._running.get(request.conversation) is running:
-                del self._running[request.conversation]
+            running.closed = True
+            # After an answer that is being sent: it reaches the AgentServer before the turn is forgotten.
+            async with running.lock:
+                if self._running.get(request.conversation) is running:
+                    del self._running[request.conversation]
 
     def deliver(self, msg: Message) -> bool:
         """Take an event of a running turn. Return whether one of them owns it."""
@@ -402,6 +412,9 @@ class JiuwenSwarmTurns:
         if running is None:
             return False
         for event in self._events(running, msg):
+            if event.terminal:
+                # Closed at once: an answer that comes before the reader takes this end sends nothing.
+                running.closed = True
             running.events.put_nowait(event)
         return True
 
@@ -477,13 +490,19 @@ class JiuwenSwarmTurns:
         """Route a person's answer: a resume of a paused request, or an answer to the question of a tool.
 
         The host's no selects the reject option of an approval, and no option of another question. The model reads
-        ``NOT_ANSWERED`` as the reason.
+        ``NOT_ANSWERED`` as the reason. An answer to a turn that has ended, or to a question that no longer waits,
+        raises :class:`QuestionClosed` and sends nothing.
         """
         running = self._running.get(conversation)
-        pending = running.questions.pop(question_id, None) if running is not None else None
-        if running is None or pending is None:
-            logger.warning("jiuwenswarm answer of no waiting question: session=%s question=%s", conversation, question_id)
-            return
+        if running is None:
+            raise QuestionClosed(f"JiuwenSwarm no longer waits on question {question_id}")
+        async with running.lock:
+            await self._answer(running, question_id, answer)
+
+    async def _answer(self, running: _Running, question_id: str, answer: Answer) -> None:
+        pending = None if running.closed else running.questions.get(question_id)
+        if pending is None:
+            raise QuestionClosed(f"JiuwenSwarm no longer waits on question {question_id}")
         if refused_by_host(answer):
             rejects = pending.source in APPROVAL_SOURCES
             values = [value for value in pending.values.values() if rejects and _rejects(value)][:1]
@@ -500,21 +519,38 @@ class JiuwenSwarmTurns:
         if resumes:
             params.update(query="", supports_user_interaction=True)
             params.update(turn_params(running.request.scope, default_model=self._models().default))
+        method = ReqMethod.CHAT_SEND if resumes else ReqMethod.CHAT_ANSWER
+        message = self._message(running.request, request_id, method, params, stream=resumes)
+        before = running.current
+        if resumes:
+            # The resume's stream carries the turn on: its events are the turn's from the moment it is sent.
             running.ids.add(request_id)
             running.current = request_id
-        method = ReqMethod.CHAT_SEND if resumes else ReqMethod.CHAT_ANSWER
-        await self._route(self._message(running.request, request_id, method, params, stream=resumes))
+        try:
+            await self._route(message)
+        except BaseException:
+            # Not sent: the question still waits, for the host to keep.
+            running.current = before
+            running.ids.discard(request_id)
+            raise
+        del running.questions[question_id]
 
     async def cancel(self, conversation: str) -> bool:
         """Cancel the conversation's running request. Its turn ends interrupted."""
         running = self._running.get(conversation)
         if running is None:
             return False
-        await self._route(self._message(
-            running.request, f"{running.request.request_id}-cancel", ReqMethod.CHAT_CANCEL,
-            {"intent": "cancel", "session_id": self._session_id(conversation)}, stream=False,
-        ))
-        running.events.put_nowait(TurnEvent(EVENT_INTERRUPTED))
+        running.closed = True
+        # After an answer that is being sent, so that the cancel also ends what that answer resumed.
+        try:
+            async with running.lock:
+                await self._route(self._message(
+                    running.request, f"{running.request.request_id}-cancel", ReqMethod.CHAT_CANCEL,
+                    {"intent": "cancel", "session_id": self._session_id(conversation)}, stream=False,
+                ))
+        finally:
+            # Closed, so it ends for its reader too, even when the cancel could not be sent.
+            running.events.put_nowait(TurnEvent(EVENT_INTERRUPTED))
         return True
 
     async def peek_history(self, conversation: str, request_id: str) -> Sequence[PeekHistoryPart]:
