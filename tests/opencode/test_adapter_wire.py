@@ -52,7 +52,13 @@ from belle_agent.backend import (
 from belle_agent.config import BelleConfigError, load_config
 from belle_agent.host import REFUSED_ANSWER, host_from_config
 from belle_agent.integrations.opencode import OpenCodeBackend, OpenCodeError, adapter, wire
-from belle_agent.integrations.opencode.permissions import BUILTIN_ACTIONS, OUT_OF_TURN, TOOL_LEVELS, permission_rules
+from belle_agent.integrations.opencode.permissions import (
+    BUILTIN_ACTIONS,
+    DENIED_BY_DEFAULT,
+    OUT_OF_TURN,
+    TOOL_LEVELS,
+    permission_rules,
+)
 from belle_agent.integrations.opencode.pin import OPENCODE_VERSION
 from belle_agent.integrations.opencode.sessions import message_id, session_id
 from belle_agent.integrations.opencode.settings import create_backend
@@ -63,9 +69,9 @@ from belle_agent.tools.server import PATH
 
 KEY = "sk-the-provider-key"
 C1 = session_id("", "c1")
-# The rules that end every session ruleset.
-ALWAYS = [{"action": name, "resource": "*", "effect": "deny"} for name in sorted(OUT_OF_TURN)]
-DENIED_OUT_OF_TURN = {(name, "deny") for name in OUT_OF_TURN}
+# The rules that end every session ruleset whose scope names no tool of these.
+ALWAYS = [{"action": name, "resource": "*", "effect": "deny"} for name in (*sorted(DENIED_BY_DEFAULT), *sorted(OUT_OF_TURN))]
+DENIED_OUT_OF_TURN = {(rule["action"], "deny") for rule in ALWAYS}
 
 
 IMAGES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
@@ -550,6 +556,18 @@ async def test_a_turn_is_one_session_one_prompt_and_events_that_end_once(opencod
     ]
 
 
+async def test_opencodes_classify_is_reported_by_its_scope_name(opencode, backend):
+    """Belle has a `classify` of its own, so OpenCode's is `opencode_classify` in what the core reads."""
+    stream = await _accepted(backend)
+    opencode.emit("session.tool.input.started", id="call_1", name="classify")
+    opencode.emit("session.tool.called", id="call_1", input={}, executed=False)
+    opencode.emit("session.execution.succeeded")
+
+    events = await _rest(stream)
+
+    assert events[0].kind == EVENT_TOOL_CALLED and events[0].data["name"] == "opencode_classify"
+
+
 async def test_a_failed_execution_is_one_failed_event_without_the_provider_body(opencode, backend):
     stream = await _accepted(backend)
     error = {"type": "provider.invalid-request", "message": "bad request", "status": 400, "response": {"body": KEY}}
@@ -611,7 +629,7 @@ STEPS = {
 
 
 def _emit_steps(opencode, steps) -> None:
-    """Emit steps as OpenCode 2.4.1 does.
+    """Emit steps as OpenCode 2.5.1 does.
 
     A tool call of a cut or broken step fails before it runs. A cut step that called no tool that OpenCode runs is
     followed by OpenCode's prompt to go on. A broken step fails, and OpenCode waits and then retries it.
@@ -638,7 +656,7 @@ def _emit_steps(opencode, steps) -> None:
 
 
 def _stored_steps(steps) -> list[dict]:
-    """The same steps as OpenCode 2.4.1 stores them."""
+    """The same steps as OpenCode 2.5.1 stores them."""
     messages = []
     for index, (text, finish, tool) in enumerate(steps):
         called = [{"type": "tool", "id": f"call_{index}", "name": tool, "executed": tool == HOSTED}] if tool else []
@@ -1735,6 +1753,8 @@ async def test_a_scope_can_override_backend_default_denies(opencode):
         ({"edit": "ask", "write": "deny"}, {("edit", "deny")}),
         # So is the Code Mode tool that removes a worktree.
         ({"opencode_worktree_remove": "ask"}, {("edit", "ask")}),
+        # OpenCode's `classify` is `opencode_classify` in a scope. `classify` names Belle's tool: unserved, no rule.
+        ({"opencode_classify": "deny", "classify": "ask"}, {("classify", "deny")}),
         # Every other built-in tool is its own action, and so is the permission that is no tool.
         ({name: "deny" for name, action in BUILTIN_ACTIONS.items() if name == action},
          {(name, "deny") for name, action in BUILTIN_ACTIONS.items() if name == action}),
@@ -1748,8 +1768,55 @@ def test_a_tool_level_is_written_on_the_action_that_gates_the_tool(levels, rules
     written = permission_rules(levels, lambda name: f"belle_{name}" if name == "post_message" else None)
 
     assert {(rule["action"], rule["effect"]) for rule in written} == rules | DENIED_OUT_OF_TURN
-    assert len(written) == len(rules) + len(OUT_OF_TURN)
+    # The scope's rules, then the default denies that the scope does not set, then the out-of-turn denies.
+    assert len(written) == len(rules) + len(DENIED_BY_DEFAULT - set(levels)) + len(OUT_OF_TURN)
     assert all(rule["resource"] == "*" for rule in written)
+
+
+def test_classify_names_belles_tool_and_opencode_classify_names_opencodes():
+    written = permission_rules({"classify": "ask", "opencode_classify": "deny"}, {"classify": "belle_classify"}.get)
+
+    assert {(rule["action"], rule["effect"]) for rule in written} == {
+        ("belle_classify", "ask"), ("classify", "deny"), *DENIED_OUT_OF_TURN,
+    }
+
+
+INTERRUPT = {"action": "opencode_session_interrupt", "resource": "*", "effect": "deny"}
+
+
+@pytest.mark.parametrize(
+    ("levels", "denied"),
+    [
+        # A session denies the session interrupt tool unless its scope opts in.
+        ({}, True),
+        # `ask` holds nothing on a tool OpenCode never asks about, so the deny stays.
+        ({"opencode_session_interrupt": "ask"}, True),
+        ({"opencode_session_interrupt": "deny"}, True),
+        # A scope opts in with `allow`.
+        ({"opencode_session_interrupt": "allow"}, False),
+    ],
+)
+def test_a_session_denies_the_session_interrupt_unless_its_scope_allows_it(levels, denied):
+    written = permission_rules(levels, lambda name: None)
+
+    assert (INTERRUPT in written) is denied
+    assert written[-len(OUT_OF_TURN):] == ALWAYS[-len(OUT_OF_TURN):]
+
+
+@pytest.mark.parametrize(("level", "denied"), [("allow", False), ("deny", True), (None, True)])
+async def test_a_scope_allow_lifts_a_deny_tools_deny_of_the_session_interrupt(opencode, level, denied):
+    backend = OpenCodeBackend(
+        "http://opencode.test", "password", deny_tools=frozenset({"opencode_session_interrupt"}),
+        transport=httpx.MockTransport(opencode),
+    )
+    await backend.start(ToolHost([_PostToolkit()]))
+    scope = TurnScope(tools={} if level is None else {"opencode_session_interrupt": level})
+    stream = await _accepted(backend, scope=scope)
+    opencode.emit("session.execution.succeeded")
+    await _rest(stream)
+    await backend.close()
+
+    assert (INTERRUPT in opencode.permission_rules[C1]) is denied
 
 
 @pytest.mark.parametrize("level", ["allow", "ask"])
@@ -1758,7 +1825,7 @@ def test_the_tools_that_act_outside_the_turn_stay_denied_whatever_the_scope_says
     written = permission_rules({name: level for name in OUT_OF_TURN}, lambda name: None, frozenset())
 
     # OpenCode applies the last rule that matches: the denies come last.
-    assert written[-len(OUT_OF_TURN):] == ALWAYS
+    assert written[-len(ALWAYS):] == ALWAYS
 
 
 async def test_the_host_names_at_start_each_tool_level_this_backend_cannot_hold(opencode, tmp_path, caplog):
@@ -1788,6 +1855,37 @@ scopes:
     assert len(warned) == 2, warned
     assert "permissions.tools.execute=ask" in warned[0] and "does not apply ask to execute" in warned[0]
     assert "permissions.tools.shel=deny" in warned[1] and "declares a tool of that name" in warned[1]
+
+
+async def test_the_host_names_at_start_an_allow_that_lifts_nothing_and_a_level_on_opencodes_classify(
+    opencode, tmp_path, caplog,
+):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        """
+platforms: {loopback: {enabled: true}}
+scopes:
+  - match: {channel: loopback}
+    permissions:
+      tools: {shell: allow, read: allow, opencode_session_interrupt: allow, classify: deny}
+""",
+        encoding="utf-8",
+    )
+    backend = OpenCodeBackend(
+        "http://opencode.test", "password", deny_tools=frozenset({"read"}), transport=httpx.MockTransport(opencode),
+    )
+    host = host_from_config(load_config(path), backend, state_dir=tmp_path)
+
+    with caplog.at_level(logging.WARNING, logger="belle_agent.host"):
+        await host.start()
+    await host.stop()
+
+    warned = sorted(record.getMessage() for record in caplog.records if "does not apply" in record.getMessage())
+    # `allow` lifts the deny of `read` from deny_tools and the default deny of the session interrupt. On `shell`
+    # nothing denies it, so it lifts nothing. Belle serves no `classify` here, and OpenCode's is `opencode_classify`.
+    assert len(warned) == 2, warned
+    assert "permissions.tools.classify=deny" in warned[0] and "which a scope names opencode_classify" in warned[0]
+    assert "permissions.tools.shell=allow" in warned[1] and "does not apply allow to shell" in warned[1]
 
 
 async def test_a_silent_scope_restricts_only_the_tools_that_act_outside_the_turn(backend, opencode):

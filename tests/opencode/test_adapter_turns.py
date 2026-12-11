@@ -246,9 +246,10 @@ async def test_a_response_that_stops_after_it_starts_is_retried_and_the_retry_is
     # The retry is the same request: the model does not see the failed text, and OpenCode adds no prompt.
     first, retried = cutting.requests(_session(cutting, prompt))
     assert retried["messages"] == first["messages"]
-    # The failed step keeps its retry after the next step started.
+    # The failed step keeps its error. OpenCode clears its retry when the next step starts.
     stored = await _stored(backend, cutting, prompt)
-    assert [message["id"] for message in stored if message.get("retry")] == [failed["id"]]
+    (kept,) = [message for message in stored if message["id"] == failed["id"]]
+    assert kept["error"] and not kept.get("retry")
     assert [message for message in stored if message["type"] == "synthetic"] == []
     assert adapter.stored(stored, "succeeded").text == "[1]"
 

@@ -11,5 +11,5 @@
       "models": {"{env:MODEL_NAME}": {}}
     }
   },
-  "permission": {"bash": "ask", "edit": "ask"}
+  "permission": {"bash": "ask", "edit": "ask", "opencode_session_interrupt": "deny"}
 }

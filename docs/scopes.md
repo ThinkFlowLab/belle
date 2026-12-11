@@ -95,7 +95,7 @@ The comparison follows this order. A workspace rule beats a chat rule without th
 
 Settings compose independently. Scalars and unsigned lists replace inherited values. Lists with only `+` or `-` entries change the inherited set, except `agent.skills` and `agent.subagents`, which take unsigned names only. Do not mix signed and unsigned entries. Mappings merge by key. `prompt` replaces text. `prompt_append` adds a paragraph.
 
-`permissions.tools` has a separate rule: matching restrictions combine to the strictest level, regardless of file order.
+`permissions.tools` has a separate rule: matching restrictions combine to the strictest level, regardless of file order. So `allow` loosens no other scope. It lifts only a deny that the backend sets for that tool by default and lets a scope lift. Only the OpenCode backend has such denies: the names of its `deny_tools`, and `opencode_session_interrupt`. Its deny of `automation_create` and `automation_resume` holds whatever a scope says. Elsewhere `allow` grants nothing, and Belle says so at start.
 
 With Belle's own launcher, a tool call belongs to the turn that requested it. If that turn ends or stops while Belle checks whether approval is needed, Belle refuses the call.
 

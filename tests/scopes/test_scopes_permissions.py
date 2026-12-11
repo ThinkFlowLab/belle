@@ -135,7 +135,7 @@ def test_a_scope_cannot_widen_a_denied_tool(demo_channel, warn, warnings):
     narrowed = narrow_config_for_scopes(base, scopes, channel="demo", chat="C1")
 
     assert narrowed["tools"]["bash"] == "deny"
-    assert any("grants nothing" in line for line in warnings)
+    assert any("lifts only a deny that the backend sets for that tool by default and lets a scope lift" in line for line in warnings)
 
 
 def test_a_scope_cannot_widen_a_tool_that_asks(demo_channel, warn):

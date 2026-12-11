@@ -867,7 +867,10 @@ def _settle_permission_tools(
             continue
         if level == LEVEL_ALLOW:
             warn(
-                "scopes%s.%s.tools.%s=allow grants nothing. Scopes only tighten permissions. Use ask or deny",
+                "scopes%s.%s.tools.%s=allow loosens no other scope: the strictest level of the matching scopes"
+                " applies. It lifts only a deny that the backend sets for that tool by default and lets a scope"
+                " lift, where the backend has one, and it grants nothing elsewhere. Use ask or deny to restrict"
+                " the tool",
                 position,
                 SECTION_PERMISSIONS,
                 tool,

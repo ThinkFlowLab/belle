@@ -14,7 +14,7 @@ from standin import call, said, tools
 
 from belle_agent.backend import Answer, Question
 from belle_agent.host import OUTCOME_INTERRUPTED, OUTCOME_POSTED_FINAL
-from belle_agent.integrations.opencode.permissions import BUILTIN_ACTIONS, OUT_OF_TURN
+from belle_agent.integrations.opencode.permissions import BUILTIN_ACTIONS, DENIED_BY_DEFAULT, OUT_OF_TURN
 from belle_agent.integrations.opencode.sessions import session_id
 from belle_agent.platforms.base import QuestionRefused
 
@@ -170,6 +170,9 @@ scopes:
     assert len(model.requests(_session(model, text))) == 1
 
 
+# OpenCode has these tools only while it lists an image, a video or a decision model, and the test server lists
+# none: a deny on one would hold whatever its rule does. `probe_builtin_actions.py` measures them.
+UNLISTED = frozenset({"generate_image", "generate_video", "opencode_classify"})
 # The `execute` code that lists the path of every Code Mode tool the session has.
 SEARCH = "return (await search({ limit: 1000 })).items.map((item) => item.path)"
 
@@ -189,9 +192,9 @@ scopes:
 """
 
 
-@pytest.mark.parametrize("name", sorted(BUILTIN_ACTIONS))
+@pytest.mark.parametrize("name", sorted(set(BUILTIN_ACTIONS) - UNLISTED))
 async def test_a_denied_built_in_tool_is_not_offered_and_is_refused_by_name(build_world, model, name):
-    """Every built-in tool of the pin, in both adapter modes: a deny on the tool's name holds for that tool."""
+    """Each built-in tool the test server offers, in both adapter modes: a deny on the tool's name holds for it."""
     world = await build_world(ONLY.format(rules=f"{name}: deny"))
     mark = secrets.token_hex(4)
     # A level governs every tool of its permission action: `edit`, `write` and `opencode_worktree_remove` share `edit`.
@@ -204,18 +207,17 @@ async def test_a_denied_built_in_tool_is_not_offered_and_is_refused_by_name(buil
 
     requests = model.requests(_session(model, called))
     control = offered(model.requests(_session(model, f"roster {mark} SAY=x"))[0])
-    # Absent from what the model is offered, beside a conversation the scope does not name. The test server
-    # lists no image or video model.
+    # Absent from what the model is offered, beside a conversation the scope does not name.
     direct = set(BUILTIN_ACTIONS) - set(CODE_MODE)
-    assert direct - {"generate_image", "generate_video"} <= control
+    assert direct <= control
     assert (control - offered(requests[0])) & direct == governed & direct & control
     # The catalog lists a Code Mode tool only while its budget lasts, and a deny moves that budget. `search`
-    # inside `execute` finds every one: each is a tool of the pin, but for those the adapter always denies.
+    # inside `execute` finds every one: each is a tool of the pin, but for those the adapter denies always or by default.
     if governed & set(CODE_MODE):
         denied, kept = [await _search(world, model, f"{mark} {chat}", chat) for chat in ("C1", "C2")]
         for tool in governed & set(CODE_MODE):
             assert f"tools.{path(tool)}" not in denied, denied
-            assert (f"tools.{path(tool)}" in kept) is (tool not in OUT_OF_TURN), kept
+            assert (f"tools.{path(tool)}" in kept) is (tool not in OUT_OF_TURN | DENIED_BY_DEFAULT), kept
     # Refused when the model calls it by name all the same: by the session ruleset, and behind the
     # plugin by the tool host before that. Inside `execute`, a Code Mode tool that is not offered is unknown.
     refusal = said(requests[-1], "tool")[-1]

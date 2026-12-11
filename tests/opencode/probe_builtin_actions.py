@@ -6,7 +6,10 @@ Run it in the test container beside the plain OpenCode image, with the
 variables of an OpenCode check (`containers/test/README.md`) and OCB_PLAIN=1.
 OpenCode offers ``todowrite`` only with ``{"experimental": {"todo": true}}`` in
 its configuration, which the guide gives it. The probe stops when the tool is
-not offered. The probe mounts an MCP server with no tools, as Belle mounts
+not offered. OpenCode offers ``classify`` only while it lists a model of type
+``decision``: name one in a ``providers`` block, as
+``{"providers": {"configured": {"models": {"standin/decide": {"type": "decision"}}}}}``.
+A ``provider`` block of the older form loses the type. The probe mounts an MCP server with no tools, as Belle mounts
 its own: ``opencode_list_mcp_resources`` asks about each mounted server.
 
 The adapter writes a scope's tool levels as session permission rules, and a
@@ -60,14 +63,12 @@ CALLS = {
     "question": {"questions": [{"question": "a?", "header": "a", "options": [{"label": "y", "description": "y"}]}]},
     # Offered only under `experimental.todo`, which the probe's OpenCode needs in its configuration.
     "todowrite": {"todos": [{"content": "a probe", "status": "pending"}]},
-    # Offered only while the server lists a model of type `image` or `video`.
-    "generate_image": {"prompt": "a probe"},
-    "generate_video": {"prompt": "a probe"},
 }
 # Code Mode tools, by the name OpenCode gives each, and the arguments of a call through `execute`.
 CODE_MODE = {
     "opencode_session_rename": {"title": "a probe"},
     "opencode_session_move": {"directory": "/workspace"},
+    "opencode_session_interrupt": {"sessionID": "ses_probe"},
     "opencode_worktree_create": {"name": "probe"},
     "opencode_worktree_list": {},
     "opencode_worktree_remove": {"directory": "/workspace/probe-none"},
@@ -82,9 +83,23 @@ CODE_MODE = {
     "automation_pause": {"id": "aut_probe"},
     "automation_resume": {"id": "aut_probe"},
     "automation_delete": {"id": "aut_probe"},
+    # Offered only while the server lists a model of type `image` or `video`.
+    "generate_image": {"prompt": "a probe"},
+    "generate_video": {"prompt": "a probe"},
+    # Offered only while the server lists a model of type `decision`.
+    "opencode_classify": {"input": "a probe", "questions": [{"type": "predicate", "name": "a", "instructions": "a probe"}]},
 }
 # The Code Mode path of each tool whose name is not its namespace, an underscore and the rest.
-PATHS = {"opencode_session_rename": "opencode.session.rename", "opencode_session_move": "opencode.session.move"}
+PATHS = {
+    "opencode_session_rename": "opencode.session.rename",
+    "opencode_session_move": "opencode.session.move",
+    "opencode_session_interrupt": "opencode.session.interrupt",
+    "generate_image": "generate_image",
+    "generate_video": "generate_video",
+    "opencode_classify": "classify",
+}
+# The action of each tool whose name in Belle's scopes is not OpenCode's, as OpenCode's source names it.
+ACTIONS = {"opencode_classify": "classify"}
 CATALOG_ENTRY = re.compile(r"^\s*- tools\.([\w.]+)\(", re.MULTILINE)
 # Actions the permission engine knows that are no tool's name.
 OTHER_ACTIONS = ("external_directory",)
@@ -118,7 +133,7 @@ def roster(client: Client, events: Events, model, rules: list[dict]) -> set[str]
 
 def denied_call(client: Client, events: Events, model, name: str) -> dict:
     """Under a deny of the Code Mode tool ``name``, call it and then another Code Mode tool in one ``execute``."""
-    session = client.session(permissions=[{"action": name, "resource": "*", "effect": "deny"}])
+    session = client.session(permissions=[{"action": ACTIONS.get(name, name), "resource": "*", "effect": "deny"}])
     other = "opencode_models" if name != "opencode_models" else "opencode_worktree_list"
     script = f"const r = {{}}; try {{ r.denied = await (async () => {{ {code(name)} }})() }} catch (e) {{ r.denied = String(e) }}; "
     script += f"r.other = await (async () => {{ {code(other)} }})(); return r"
@@ -169,10 +184,11 @@ def main() -> None:
     if "todowrite" not in control:
         sys.exit('todowrite is not offered: give OpenCode {"experimental": {"todo": true}}')
     for name in (*CALLS, *CODE_MODE):
-        for action in ("*", name):
+        for action in ("*", ACTIONS.get(name, name)):
             print(json.dumps(asked(client, events, model, name, action)), flush=True)
     for name in (*CALLS, *CODE_MODE, *OTHER_ACTIONS):
-        gone = control - roster(client, events, model, [{"action": name, "resource": "*", "effect": "deny"}])
+        rule = {"action": ACTIONS.get(name, name), "resource": "*", "effect": "deny"}
+        gone = control - roster(client, events, model, [rule])
         print(json.dumps({"denied": name, "tools gone from the roster": sorted(gone)}), flush=True)
     for name in CODE_MODE:
         print(json.dumps(denied_call(client, events, model, name)), flush=True)

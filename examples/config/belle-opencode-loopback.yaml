@@ -86,8 +86,10 @@ scopes:
   # On the acp route, Belle applies no level to OpenCode's own tools and warns
   # at start: OpenCode's own `permission` configuration denies them there.
   #
-  # This is this file's choice, and the adapter adds none of its own: remove
-  # an entry and that tool is offered. Grant the shell only to a conversation
+  # This is this file's choice: remove an entry and that tool is offered. The
+  # adapter adds only its own denies: `opencode_session_interrupt`, unless a
+  # scope sets `allow` for it, and `automation_create` and
+  # `automation_resume` always. Grant the shell only to a conversation
   # that is alone on its OpenCode server, or shares it with conversations of
   # the same trust domain.
   - match: {channel: loopback}
@@ -110,6 +112,7 @@ scopes:
         opencode_models: deny
         opencode_list_mcp_resources: deny
         opencode_read_mcp_resource: deny
+        opencode_classify: deny
 
   # A channel: Belle reads every message and answers only by calling the
   # posting tool. A turn that does not call it posts nothing. A direct

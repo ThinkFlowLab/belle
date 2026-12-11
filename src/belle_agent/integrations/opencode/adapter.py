@@ -69,7 +69,7 @@ from belle_agent.backend import (
     refused_by_host,
     still_running,
 )
-from belle_agent.integrations.opencode.permissions import TOOL_LEVELS, permission_rules
+from belle_agent.integrations.opencode.permissions import SCOPE_NAMES, permission_rules, scope_name, tool_levels
 from belle_agent.integrations.opencode.pin import OPENCODE_VERSION
 from belle_agent.integrations.opencode.relay import RelayEndpoint
 from belle_agent.integrations.opencode.sessions import message_id, session_id
@@ -295,9 +295,10 @@ def translate(event: Mapping[str, Any], turn: _Turn) -> TurnEvent | None:
         case "session.step.failed":
             _step_ended(turn, failed=True)
         case "session.tool.input.started":
-            # One of Belle's own tools is advertised as `belle_<name>`. The core and its scopes know it as `<name>`.
+            # One of Belle's own tools is advertised as `belle_<name>`. The core and its scopes know it as `<name>`,
+            # and an OpenCode tool by its scope name.
             name = data.get("name", "")
-            turn.tools[call_id] = turn.belle_tools.get(name, name)
+            turn.tools[call_id] = turn.belle_tools.get(name, scope_name(name))
         case "session.tool.called":
             turn.step_called |= not data.get("executed")
             arguments = data.get("input") or {}
@@ -398,7 +399,7 @@ def _translate_child(event: Mapping[str, Any], turn: _Turn, attribution: str) ->
             )
         case "session.tool.input.started":
             name = data.get("name", "")
-            turn.tools[call_id] = turn.belle_tools.get(name, name)
+            turn.tools[call_id] = turn.belle_tools.get(name, scope_name(name))
         case "session.tool.called":
             arguments = data.get("input") or {}
             return TurnEvent(
@@ -854,7 +855,8 @@ class OpenCodeBackend:
                 {"system_additions", "tools", "skills_required", "skills_available", "skills_unavailable", "model",
                  "expert", "subagents_available"}
             ),
-            tool_levels=TOOL_LEVELS,
+            tool_levels=tool_levels(self._deny_tools),
+            renamed_tools=SCOPE_NAMES,
             tool_name_format=f"{MCP_SERVER}_{{name}}",
             reports=PROGRESS_EVENTS - ACTIVITY_EVENTS,
             tool_content=_content_types(self._wire.model_input),
@@ -1108,7 +1110,7 @@ class OpenCodeBackend:
         kind = event.get("type")
         if kind == "session.tool.input.started":
             name = data.get("name", "")
-            turn.tools[call_id] = turn.belle_tools.get(name, name)
+            turn.tools[call_id] = turn.belle_tools.get(name, scope_name(name))
         elif kind == "session.tool.called" and turn.tools.get(call_id) == SUBAGENT_TOOL:
             arguments = data.get("input") or {}
             turn.subagents[call_id] = str(arguments.get(SUBAGENT_TYPE_ARGUMENT) or "")
@@ -1222,7 +1224,10 @@ class OpenCodeBackend:
         return self.capabilities().tool_name(name) if name in self._belle_tools else None
 
     async def _set_permissions(self, session: str, scope: TurnScope) -> None:
-        """Set the session's permission ruleset for this turn. An empty scope denies only the ``OUT_OF_TURN`` tools.
+        """Set the session's permission ruleset for this turn.
+
+        An empty scope denies the ``deny_tools`` names, the ``DENIED_BY_DEFAULT`` tools and the ``OUT_OF_TURN``
+        tools, and nothing else.
 
         ``deny`` denies the tool and drops it from the roster. ``ask`` makes OpenCode's permission
         engine raise a ``permission.asked`` a person decides, so no decision waits inside a tool call.

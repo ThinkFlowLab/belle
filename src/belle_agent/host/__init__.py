@@ -2976,7 +2976,10 @@ class ConversationHost(SessionRuns, ScheduledTurns, HostCommands, EventAdmission
                 setting = f"{SECTION_PERMISSIONS}.tools.{name}={level}"
                 if name in served or level in declared.get(name, ()):
                     continue
-                if name in declared:
+                renamed = (capabilities.renamed_tools or {}).get(name)
+                if renamed:
+                    report(setting, f"{level} to its tool {name}, which a scope names {renamed}")
+                elif name in declared:
                     report(setting, f"{level} to {name}")
                 elif (setting, "") not in reported:
                     reported.add((setting, ""))

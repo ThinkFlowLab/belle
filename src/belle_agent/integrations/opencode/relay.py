@@ -17,6 +17,7 @@ from typing import Any
 
 from belle_agent.backend import VERDICT_DENY, VERDICT_REWRITE, ToolCall, ToolHost, TurnScope
 from belle_agent.hook_server import HookServer
+from belle_agent.integrations.opencode.permissions import scope_name
 
 #: Names the turn running in a session: its conversation and its scope, or ``None`` outside one.
 TurnOf = Callable[[str], "tuple[str, TurnScope] | None"]
@@ -32,7 +33,7 @@ def _answer(hook: str, event: Mapping[str, Any], turn: "tuple[str, TurnScope] | 
         return {"system_append": list(scope.system_additions)}
     if hook == "execute.before":
         verdict = run(tools.authorize(ToolCall(
-            conversation=conversation, name=str(event.get("tool") or ""),
+            conversation=conversation, name=scope_name(str(event.get("tool") or "")),
             arguments=event.get("input") or {}, call_id=str(event.get("id") or ""),
         )))
         if verdict.action == VERDICT_DENY:

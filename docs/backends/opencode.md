@@ -5,7 +5,7 @@ admission, scopes, delivery, platform tools, and second-brain retrieval.
 OpenCode runs the model, stores its sessions, and provides its built-in tools.
 The processes communicate over HTTP.
 
-The adapter is pinned to OpenCode **2.4.1**. It checks the server version at
+The adapter is pinned to OpenCode **2.5.1**. It checks the server version at
 startup and refuses a different version. The experimental MCP mount and
 session-instruction endpoints, plugin hooks, and permission names must be
 checked before changing the pin.
@@ -92,16 +92,17 @@ backends:
       shell, execute, edit, read, grep, glob, webfetch, websearch, subagent, external_directory,
       opencode_session_rename, opencode_session_move, opencode_worktree_create, opencode_worktree_list,
       opencode_models, opencode_list_mcp_resources, opencode_read_mcp_resource, opencode_list_mcp_events,
-      automation_list, automation_pause, automation_delete, generate_image, generate_video,
+      automation_list, automation_pause, automation_delete, generate_image, generate_video, opencode_classify,
     ]
 ```
 
 `deny_tools` lists OpenCode tool or permission names. Belle refuses a name
 that it does not know. The refusal names each such name and lists the names
 that Belle accepts. By default Belle denies none of them, except
-`automation_create` and `automation_resume`, which it always denies. A scope's
-`permissions.tools` that sets a level for one of the other tools replaces the
-deny for its conversations.
+`opencode_session_interrupt`, and `automation_create` and `automation_resume`,
+which it always denies. A scope's `permissions.tools` that sets a level for
+one of the other tools replaces the deny for its conversations. Only `allow`
+lifts the default deny of `opencode_session_interrupt`.
 
 The Code Mode tools, such as `opencode_worktree_create`, are not in the
 model's tool list. The model calls them inside `execute`. A deny on `execute`
@@ -113,15 +114,20 @@ any of these three tools applies to all three. OpenCode offers `todowrite`
 only when its `experimental.todo` setting is on.
 
 OpenCode never asks for approval of the tools below, so it applies only a
-`deny` to them. Belle warns at start about any other level on one of them,
-because that level enforces nothing.
+`deny` to them. Belle warns at start about an `ask` on one of them, because
+that level enforces nothing. An `allow` lifts a deny that Belle sets by
+default: the deny of a `deny_tools` name, and of
+`opencode_session_interrupt`. Belle warns at start about an `allow` on any
+other tool.
 
 - `execute`
 - `opencode_session_rename`
 - `opencode_session_move`
+- `opencode_session_interrupt`
 - `opencode_worktree_create`
 - `opencode_worktree_list`
 - `opencode_models`
+- `opencode_classify`
 - `automation_create`
 - `automation_list`
 - `automation_pause`
@@ -130,8 +136,13 @@ because that level enforces nothing.
 
 `opencode_session_rename` and `opencode_session_move` accept any `sessionID`
 and never ask for approval. So a model can rename or move the session of
-another conversation. A deny on both names prevents this. A move to a
-directory outside the server's project asks for `external_directory`.
+another conversation. A deny on their names prevents a rename or a move.
+Belle denies `opencode_session_interrupt` in every session by default, because
+it acts on the sessions of other conversations. A scope that sets `opencode_session_interrupt: allow` lets its
+conversations use the tool, even where `deny_tools` names it, unless another
+matching scope sets `ask` or `deny` for it: the strictest level applies, and
+an `ask` keeps the deny, because OpenCode never asks about this tool. A move to a directory outside the server's project asks for
+`external_directory`.
 
 The `automation_*` tools manage the automations of the OpenCode project.
 `automation_create` schedules a prompt, a shell command or a Code Mode script
@@ -143,6 +154,21 @@ run nothing later. Belle follows only the executions of its own turns. It does
 not follow an automation that an operator schedules on a Belle session
 through OpenCode. `generate_image` and `generate_video` exist only while
 OpenCode lists a model of type `image` or `video`.
+
+OpenCode's `classify` exists only while OpenCode lists a model of type
+`decision`. Belle has a tool of the same name. So a scope and `deny_tools`
+name OpenCode's tool `opencode_classify`, and Belle writes its level on
+OpenCode's `classify` permission. Belle's tool checks and its progress also
+name OpenCode's tool `opencode_classify`. In a scope, `classify` names
+Belle's tool alone: where Belle does not serve it, the name sets no OpenCode
+rule, and Belle names the setting at start.
+
+OpenCode keeps the type of a model only in a `providers` block. The
+`provider` block of Belle's [`opencode.jsonc`](../../containers/opencode/opencode.jsonc)
+is OpenCode's older form, and OpenCode drops a model's `type` when it reads
+that block. So a model of type `decision`, `image` or `video` must be
+declared in a `providers` block, for example
+`{"providers": {"configured": {"models": {"my-model": {"type": "decision"}}}}}`.
 
 A tool that a scope denies is not in the model's tool list for that turn. On
 a host with several platforms, each tool that only another platform serves is
@@ -293,7 +319,7 @@ by default. See the [configuration guide](../config.md#second-brain).
 
 ## Lost connections
 
-Belle reads OpenCode's events on one long-lived connection. OpenCode 2.4.1
+Belle reads OpenCode's events on one long-lived connection. OpenCode 2.5.1
 sends a heartbeat on it every 15 seconds. When nothing arrives for 45 seconds,
 Belle closes the connection and opens a new one. A dropped network can stop
 the connection without an error, so this limit is the only signal. After it

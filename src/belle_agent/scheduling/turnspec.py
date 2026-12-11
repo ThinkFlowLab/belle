@@ -109,6 +109,17 @@ def _choose(field: str, selected: str, origin: ScopeLimits, target: ScopeLimits)
     return selected or first or second
 
 
+def _settled_level(first: str | None, second: str | None) -> str | None:
+    """Settle one tool on the stricter level that a side sets.
+
+    ``allow`` holds only where both sides set it: on a backend, ``allow`` lifts a default deny, and a side that
+    sets nothing did not lift it.
+    """
+    named = [level for level in (first, second) if level is not None]
+    strictest = max(named, key=_LEVELS.index)
+    return None if strictest == LEVEL_ALLOW and len(named) < 2 else strictest
+
+
 def settle_run_scope(
     job: JobTurn,
     origin: ScopeLimits,
@@ -119,10 +130,8 @@ def settle_run_scope(
 ) -> TurnScope:
     """Intersect the job and both scope limits for one run."""
     o, t = origin.scope, target.scope
-    tools = {
-        name: _LEVELS[max(_LEVELS.index(o.tools.get(name, LEVEL_ALLOW)), _LEVELS.index(t.tools.get(name, LEVEL_ALLOW)))]
-        for name in o.tools.keys() | t.tools.keys()
-    }
+    settled = {name: _settled_level(o.tools.get(name), t.tools.get(name)) for name in o.tools.keys() | t.tools.keys()}
+    tools = {name: level for name, level in settled.items() if level is not None}
     if refuse_questions:
         tools = {name: LEVEL_DENY if level == LEVEL_ASK else level for name, level in tools.items()}
     available = _intersection(o.skills_available, t.skills_available)

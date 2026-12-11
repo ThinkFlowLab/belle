@@ -112,6 +112,10 @@ tool only. A per-session header does not bind a call, because a later session
 replaces the headers of an earlier mount of the same name. Belle binds each
 call by its `_meta` session ID.
 
+The trial's [`opencode.json`](../../containers/acp-trial/opencode.json)
+denies `opencode_session_interrupt`, because every conversation runs on one
+OpenCode process and that tool acts on the sessions of other conversations.
+
 Docker Agent, with `relay-entry.sh docker-agent serve acp <agent file>`
 behind the relay:
 

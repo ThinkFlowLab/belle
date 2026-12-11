@@ -353,6 +353,9 @@ class BackendCapabilities:
     #: The backend's own tools that a scope's ``permissions.tools`` may name, each with the levels the
     #: backend applies to it. ``None``: the backend does not say, and the host checks no tool name.
     tool_levels: Mapping[str, frozenset[str]] | None = None
+    #: The backend's own tools that a scope names otherwise, each by the backend's name, with the scope name.
+    #: A scope level on the backend's name sets nothing on the backend, and the host says so at start.
+    renamed_tools: Mapping[str, str] | None = None
     #: The ``PROGRESS_EVENTS`` a turn of this backend yields. A kind left out is shown by no platform:
     #: a backend that yields no ``text_delta`` has no reply shown as it is written.
     reports: frozenset[str] = frozenset()

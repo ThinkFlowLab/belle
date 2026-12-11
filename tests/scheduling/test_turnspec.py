@@ -49,6 +49,29 @@ def test_catalog_checks_names_and_required_capabilities() -> None:
         assert error.value.code == code
 
 
+@pytest.mark.parametrize(
+    ("origin_level", "target_level", "settled"),
+    [
+        # An `allow` lifts a backend's default deny. It holds only where both places set it.
+        ("allow", None, None),
+        (None, "allow", None),
+        ("allow", "allow", "allow"),
+        ("allow", "ask", "ask"),
+        (None, "ask", "ask"),
+        ("deny", None, "deny"),
+        ("allow", "deny", "deny"),
+        ("ask", "deny", "deny"),
+    ],
+)
+def test_a_run_takes_allow_only_where_both_places_set_it(origin_level, target_level, settled) -> None:
+    def side(place: Address, level: str | None) -> ScopeLimits:
+        return limits(place, tools={} if level is None else {"opencode_session_interrupt": level})
+
+    scope = settle_run_scope(JobTurn(), side(ORIGIN, origin_level), side(TARGET, target_level), refuse_questions=False)
+
+    assert scope.tools.get("opencode_session_interrupt") == settled
+
+
 def test_scope_takes_strictest_tools_and_refuses_questions() -> None:
     origin = limits(ORIGIN, tools={"write": "ask", "read": "allow"})
     target = limits(TARGET, tools={"write": "deny", "read": "ask"})

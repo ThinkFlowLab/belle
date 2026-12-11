@@ -1,6 +1,6 @@
 """A turn whose subagents run in the background, on the scripted wire.
 
-The sequences follow OpenCode 2.4.1, which runs every child of a
+The sequences follow OpenCode 2.5.1, which runs every child of a
 ``subagent`` call in the background: the call returns at once, the execution
 ends, and OpenCode runs the session again for the report of each child. The same turns
 against the pinned build are in ``test_adapter_subagents_opencode.py``. One

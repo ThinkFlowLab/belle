@@ -56,3 +56,13 @@ def test_prompt_and_http_response_pass_through():
     scope = TurnScope(system_additions=("x",))
     for hook in ("prompt", "evaluate", "http.response"):
         assert _answer(hook, {"sessionID": "s"}, ("C1", scope), _Tools(ToolVerdict.allow()), _run) == {}
+
+
+def test_execute_before_asks_about_opencodes_classify_by_its_scope_name():
+    """Belle has a `classify` of its own, so a scope names OpenCode's `opencode_classify`."""
+    tools = _Tools(ToolVerdict.allow())
+    event = {"sessionID": "s", "tool": "classify", "input": {"input": "x", "questions": []}, "id": "c1"}
+
+    _answer("execute.before", event, ("C1", TurnScope()), tools, _run)
+
+    assert [call.name for call in tools.calls] == ["opencode_classify"]
