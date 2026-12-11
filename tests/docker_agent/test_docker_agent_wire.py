@@ -1210,6 +1210,33 @@ async def test_a_turn_stopped_while_its_body_is_encoded_sends_nothing(monkeypatc
     assert [call for call in fake.calls if call[0] != "GET"] == []
 
 
+async def test_a_turn_stopped_while_its_stream_is_set_up_sends_nothing(monkeypatch):
+    fake = FakeDockerAgent(TEXT_TURN)
+    backend = await _started_backend(fake)
+    reading, release = asyncio.Event(), asyncio.Event()
+    position = backend._log_position
+
+    async def held(turn):
+        reading.set()
+        await release.wait()
+        return await position(turn)
+
+    monkeypatch.setattr(backend, "_log_position", held)
+    try:
+        task = asyncio.create_task(_events(backend))
+        await reading.wait()
+        assert await backend.cancel("c1")
+        release.set()
+        events = await task
+        unsettled = set(backend._unsettled)
+    finally:
+        await backend.close()
+
+    assert [event.kind for event in events] == [EVENT_INTERRUPTED]
+    assert [path for _, path, _ in fake.calls if path.endswith("/agent/belle")] == []
+    assert "c1" not in unsettled
+
+
 async def test_a_turn_retried_in_a_new_session_sends_the_body_it_encoded_once(tmp_path, monkeypatch):
     fake = FakeDockerAgent(TEXT_TURN, _in_session(TEXT_TURN, "s2"))
     backend = await _started_backend(fake, state=tmp_path)

@@ -773,9 +773,12 @@ class DockerAgentBackend:
         if request.request_id in self._unread.pop(conversation, ()) and await self._unread_count(turn):
             body = turn_body(request, frozenset(), request.scope.model or self._default_model, True)
         self._check_size(body)
+        since = await self._log_position(turn)
+        # Nothing awaits from this check to the start of the stream, so a stop cannot fall between them.
+        if turn.cancelled:
+            return None
         # Recorded before the run, so that a run cut short by the end of this process counts too.
         self._settled(conversation, False)
-        since = await self._log_position(turn)
         turn.task = asyncio.create_task(self._pump(turn, body, headers))
         item = await turn.events.get()
         if isinstance(item, Exception):
