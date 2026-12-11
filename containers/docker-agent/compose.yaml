@@ -19,7 +19,6 @@ x-pairing: &pairing
   BELLE_TOOLS_URL: http://belle:18300/mcp
   BELLE_RELAY_URL: http://belle:18200
   BELLE_RELAY_TOKEN: ${BELLE_RELAY_TOKEN:-belle-trial-not-a-secret-either}
-  DOCKER_AGENT_MAX_REQUEST_BYTES: "16777216"
 
 services:
   belle-docker-agent:

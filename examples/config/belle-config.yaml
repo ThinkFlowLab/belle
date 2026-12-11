@@ -63,7 +63,7 @@ backends:
     relay:
       bind: ${BELLE_RELAY_BIND}
       port: ${BELLE_RELAY_PORT}
-    # Read by the Docker Agent image as --max-request-size too. Empty is 1048576, the server's default.
+    # Read by the Docker Agent image as --max-request-size too. Empty is 33554432, the server's default.
     max_request_bytes: ${DOCKER_AGENT_MAX_REQUEST_BYTES}
   # Experimental: an agent harness over ACP, behind a relay socket. See docs/backends/acp.md.
   acp:

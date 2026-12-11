@@ -41,7 +41,7 @@ The keys under `backends.docker_agent`:
 | `namespace` | Optional. Separates the sessions of deployments that share one server. |
 | `tools` | `bind` and `port` of Belle's tool server. The default is loopback on a free port. Set `url` to the address the server uses to reach `/mcp`. A wildcard bind (`0.0.0.0` or `::`) requires `url`. The HTTP `Host` header must match its host and port. The agent YAML reads that address from `BELLE_TOOLS_URL` in the server's environment. |
 | `relay` | `bind` and `port` of Belle's hook endpoint. The agent YAML reads its address from `BELLE_RELAY_URL` in the server's environment. |
-| `max_request_bytes` | Optional. The largest request the server takes, as its `--max-request-size` sets it. The default is the server's default, 1048576. The example reads `DOCKER_AGENT_MAX_REQUEST_BYTES`, which the image also reads, so one value sets both. |
+| `max_request_bytes` | Optional. The largest request the server takes, as its `--max-request-size` sets it. The default is 33554432, the default of Docker Agent 1.171.0. Docker Agent 1.165.0 takes 1048576. A server that Belle's image does not start keeps its own default: set this key to match it. The example reads `DOCKER_AGENT_MAX_REQUEST_BYTES`, which the image also reads, so one value sets both. |
 
 Belle reads two secrets from its environment and from nowhere else. `DOCKER_AGENT_AUTH_TOKEN` is the
 server's bearer token. `BELLE_RELAY_TOKEN` is the token of the agent YAML's relay hooks. Set both to the same
@@ -72,7 +72,7 @@ the server gives them to the model from its queue.
 A stop closes the turn's stream, which stops the turn in the server. So does the end of the Belle process,
 also when a signal kills it. This is a limit of Docker Agent: the server runs a turn in the context of the
 HTTP request that streams it, and ends the turn when that request closes. See `RunSession` in
-`pkg/server/server.go` and `pkg/server/session_manager.go` of Docker Agent 1.165.0. So the next Belle process
+`pkg/server/server.go` and `pkg/server/session_manager.go` of Docker Agent 1.171.0. So the next Belle process
 delivers no answer for a turn that ran when Belle stopped. It posts a notice that the answer is lost, and
 marks the message as failed. See [A running turn](../platforms/README.md#a-running-turn). A turn whose stream
 breaks, for example when the server restarts, fails once with a reply that says so. The next turn of the
@@ -95,12 +95,13 @@ conversation, so each session is read once.
 The files of a message go to the model in the turn request, with their content. Text files always reach the
 model. An image or a PDF reaches a model that declares `capabilities` with `image: true` or `pdf: true` in the
 agent YAML's `models`. This also applies to the images and PDFs that Belle's tools return. A model with no
-`capabilities` reads text only. Belle does not send a file of another type, and tells the model its name. Belle
-refuses a request larger than `max_request_bytes` and submits no prompt. The error names the request size
-and limit. Reduce the message or files, or increase both `backends.docker_agent.max_request_bytes` and the
-server's `--max-request-size`. Docker Agent replaces a text result
-of a tool that is larger than 50 KiB or 2000 lines with its end and a notice. The model can then ask for less,
-for example with a smaller `max_chars` of `brain_read`.
+`capabilities` reads text only. Belle does not send a file of another type, and tells the model its name.
+Belle refuses a request larger than `max_request_bytes` and submits no prompt. The error names the request
+size and limit. Reduce the message or files, or increase both `backends.docker_agent.max_request_bytes` and
+the server's `--max-request-size`. The model provider can have a lower limit of its own. It then refuses the
+request after Belle submits it, and the turn fails with the provider's error. Docker Agent replaces a text
+result of a tool that is larger than 50 KiB or 2000 lines with its end and a notice. The model can then ask
+for less, for example with a smaller `max_chars` of `brain_read`.
 
 ## Tool parameters
 
@@ -190,7 +191,7 @@ as `root`. Belle refuses to start when the entry agent, an expert or a subagent 
 needs. A subagent gets no system text of the turn: Docker Agent sends its prompt hook for the person's
 message only.
 
-Docker Agent 1.165.0 sends each tool event with no session, a subagent's events too. Belle uses the name of
+Docker Agent 1.171.0 sends each tool event with no session, a subagent's events too. Belle uses the name of
 the agent that calls the tool to find the subagent's events, because a delegation cannot return to an agent
 of its chain. Belle shows a subagent's tool calls under the `transfer_task` call that started the subagent.
 When two runs of one subagent are active at the same time, Belle cannot find the run that made a call, so

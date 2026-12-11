@@ -11,7 +11,7 @@ esac
 # The server takes its bearer token only as a flag. The variable is removed so that hook commands do not get it.
 token=${DOCKER_AGENT_AUTH_TOKEN:?set DOCKER_AGENT_AUTH_TOKEN}
 unset DOCKER_AGENT_AUTH_TOKEN
-# Belle reads the same variable for backends.docker_agent.max_request_bytes. Unset, both use 1 MiB.
+# Belle reads the same variable for backends.docker_agent.max_request_bytes. Unset, both use 32 MiB.
 if [ -n "${DOCKER_AGENT_MAX_REQUEST_BYTES:-}" ]; then
     set -- --max-request-size "$DOCKER_AGENT_MAX_REQUEST_BYTES" "$@"
 fi

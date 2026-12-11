@@ -112,7 +112,7 @@ ALREADY_RUNNING = "A turn is already running in this conversation."
 ALREADY_RAN = "This request has already run in this conversation."
 NOT_PASSED = "These files came with the message and were not passed to you, as the model takes none of their types"
 #: The largest turn request Docker Agent takes unless its `--max-request-size` says otherwise.
-MAX_REQUEST_BYTES = 1 << 20
+MAX_REQUEST_BYTES = 32 << 20
 STREAM_LOST = "Docker Agent ended the turn's stream before the turn ended."
 #: The answer Belle gives in the session to the message of a turn that ended before its own answer.
 INTERRUPTED = "This turn was interrupted before it gave an answer."
@@ -798,7 +798,7 @@ class DockerAgentBackend:
         """Whether the server no longer has the conversation's session, as after a reset of its database. A lost
         session leaves the session map.
 
-        Docker Agent 1.165 answers most calls on a missing session with 500, so the session is read back.
+        Docker Agent 1.171 answers most calls on a missing session with 500, so the session is read back.
         """
         if await self._exists(session):
             return False
@@ -889,7 +889,7 @@ class DockerAgentBackend:
         try:
             await self._wire.call("DELETE", f"/sessions/{session}")
         except WireError as exc:
-            # Docker Agent 1.165 answers the delete of a missing session with 500, so whether it is gone is read back.
+            # Docker Agent 1.171 answers the delete of a missing session with 500, so whether it is gone is read back.
             if exc.status != 404 and await self._exists(session):
                 raise
         del self._sessions[conversation]

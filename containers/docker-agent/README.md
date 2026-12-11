@@ -104,7 +104,6 @@ DOCKER_AGENT_AUTH_TOKEN=replace-with-a-random-secret
 BELLE_TOOLS_URL=http://belle:18300/mcp
 BELLE_RELAY_URL=http://belle:18200
 BELLE_RELAY_TOKEN=replace-with-another-random-secret
-DOCKER_AGENT_MAX_REQUEST_BYTES=16777216
 ```
 
 `belle.env` (Belle only):
@@ -162,7 +161,7 @@ change an env file: `podman restart` does not read the file again.
 | `DOCKER_AGENT_AUTH_TOKEN` | the entry script, and Belle | The server's bearer token. Required. The server gets it as `--auth-token`, and the hook commands do not get it. |
 | `BELLE_TOOLS_URL` | the agent YAML, and Belle | Where Docker Agent reaches Belle's tool server. |
 | `BELLE_RELAY_URL`, `BELLE_RELAY_TOKEN` | the relay hooks, and Belle | Belle's hook endpoint and its token. |
-| `DOCKER_AGENT_MAX_REQUEST_BYTES` | the entry script, and Belle | The largest turn request, files included. The server gets it as `--max-request-size`. Belle reads it as `backends.docker_agent.max_request_bytes`. Unset, both use 1048576. |
+| `DOCKER_AGENT_MAX_REQUEST_BYTES` | the entry script, and Belle | The largest turn request, files included. The server gets it as `--max-request-size`. Belle reads it as `backends.docker_agent.max_request_bytes`. Unset, both use 33554432. |
 
 The image sets `TELEMETRY_ENABLED=false`, `DOCKER_AGENT_AUTO_UPDATE=0` and
 `DOCKER_AGENT_AUTO_INSTALL=false`. Arguments that start with `-` go to

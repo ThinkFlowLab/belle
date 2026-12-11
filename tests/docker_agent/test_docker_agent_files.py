@@ -6,7 +6,9 @@ a user message after the tool's.
 """
 
 import base64
+import os
 
+import httpx
 import pytest
 from docker_agent_kit import ATTACHED
 from standin import call, said
@@ -73,14 +75,33 @@ async def test_the_content_of_a_tool_result_reaches_the_next_model_request(world
             assert url == _data(mime, content)
 
 
-async def test_files_larger_than_docker_agent_takes_in_one_request_are_refused(world, model):
-    big = _file("big.pdf", "application/pdf", b"%" * (1 << 20))
+async def test_files_larger_than_docker_agent_takes_in_one_request_are_refused(world, model, monkeypatch):
+    monkeypatch.setattr(world.kit.backend, "_max_request_bytes", 4096)
+    big = _file("big.pdf", "application/pdf", b"%" * 4096)
     before = len(model.log)
     events = [event async for event in world.kit.backend.run_turn(
         TurnRequest("oversized", "oversized", "see this SAY=told", files=(big,))
     )]
 
     assert [event.kind for event in events] == [EVENT_FAILED]
-    assert "backends.docker_agent.max_request_bytes (1048576)" in events[0].text
+    assert "backends.docker_agent.max_request_bytes (4096)" in events[0].text
     assert "Nothing was submitted" in events[0].text
     assert len(model.log) == before
+
+
+@pytest.mark.parametrize("over", [0, 1])
+def test_belles_default_limit_is_the_servers(over):
+    # The server refuses a larger body with 413 before the route reads it.
+    body = b'{"x":"' + b"x" * (adapter.MAX_REQUEST_BYTES + over - 8) + b'"}'
+    answer = httpx.post(
+        os.environ["DAB_AGENT_URL"].rstrip("/") + "/api/sessions/no-such-session/messages",
+        content=body,
+        headers={
+            "Authorization": f"Bearer {os.environ['DOCKER_AGENT_AUTH_TOKEN']}",
+            "Content-Type": "application/json",
+        },
+        timeout=60,
+    )
+
+    assert len(body) == adapter.MAX_REQUEST_BYTES + over
+    assert (answer.status_code == 413) == bool(over), answer.text[:200]

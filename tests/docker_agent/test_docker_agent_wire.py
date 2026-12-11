@@ -72,7 +72,7 @@ class Echo:
 
 
 def _started(session: str = "s1") -> list[dict]:
-    """The events Docker Agent 1.165 sends from the start of a turn up to its first model call."""
+    """The events Docker Agent 1.171 sends from the start of a turn up to its first model call."""
     return [
         {"type": "session_title", "session_id": session, "title": "t"},
         {"type": "user_message", "session_id": session, "message": "hi"},
@@ -168,7 +168,7 @@ class FakeDockerAgent:
         if path.startswith("/sessions/") and request.method == "DELETE":
             session = path.split("/")[2]
             if session not in self.live or self.delete_fails:
-                # As Docker Agent 1.165 answers a missing session: 500, not 404.
+                # As Docker Agent 1.171 answers a missing session: 500, not 404.
                 return httpx.Response(500, json={"message": "failed to delete session: session not found"})
             self.live.discard(session)
             return httpx.Response(200, json={"message": "session deleted"})
@@ -181,7 +181,7 @@ class FakeDockerAgent:
             return httpx.Response(201, json={"status": "added"})
         if path.endswith("/permissions") and request.method == "PATCH":
             if path.split("/")[2] not in self.live:
-                # As Docker Agent 1.165 answers a missing session: 500, not 404.
+                # As Docker Agent 1.171 answers a missing session: 500, not 404.
                 return httpx.Response(500, json={"message": "failed to update session permissions: session not found"})
             return httpx.Response(200, json={"message": "session permissions updated"})
         if path.endswith("/status"):
@@ -339,7 +339,7 @@ async def test_a_subagents_session_answers_its_hooks_from_the_turn_that_started_
     turn = [
         *_started(),
         {"type": "tool_call", "agent_name": "root", "tool_call": transfer, "tool_definition": {"name": TRANSFER}},
-        # As Docker Agent 1.165 streams a delegation: unscoped when the agent changes, scoped for each model call,
+        # As Docker Agent 1.171 streams a delegation: unscoped when the agent changes, scoped for each model call,
         # and tool events with no session, named by their agent only.
         {"type": "agent_switching", "switching": True, "from_agent": "root", "to_agent": "helper"},
         {"type": "agent_info", "agent_name": "helper"},
@@ -809,7 +809,7 @@ async def test_a_call_held_for_a_person_is_one_approval_and_the_answer_resumes_o
     call = {"id": "call_1", "type": "function", "function": {"name": "belle_echo", "arguments": arguments}}
 
     def held(agent: str) -> list[dict]:
-        # Docker Agent 1.165 sends a confirmation with no session, the subagent's too.
+        # Docker Agent 1.171 sends a confirmation with no session, the subagent's too.
         confirmation = {"type": "tool_call_confirmation", "agent_name": agent, "tool_call": call}
         return [*_started(), confirmation, {"type": "agent_choice", "session_id": "s1", "content": "done"}, STOPPED]
 
@@ -1565,7 +1565,7 @@ def test_a_configuration_that_cannot_build_the_backend_says_why(tmp_path, monkey
 
 
 def _request(by: str, session: str, elicitation_id: str, schema: dict | None = None, mode: str = "") -> dict:
-    """An elicitation as Docker Agent 1.165 sends it, on the turn's stream and in the session's event log."""
+    """An elicitation as Docker Agent 1.171 sends it, on the turn's stream and in the session's event log."""
     return {
         "type": "elicitation_request",
         "agent_name": by,
@@ -1579,7 +1579,7 @@ def _request(by: str, session: str, elicitation_id: str, schema: dict | None = N
 
 
 def _prompt(by: str, session: str, elicitation_id: str, schema: dict | None = None, mode: str = "") -> list[dict]:
-    """A `user_prompt` call as Docker Agent 1.165 streams it, up to its elicitation."""
+    """A `user_prompt` call as Docker Agent 1.171 streams it, up to its elicitation."""
     arguments = {"message": "Which colour?", "title": "Colour", **({"schema": schema} if schema else {})}
     tool_call = _tool(by, f"call_{elicitation_id}", "user_prompt", **arguments)
     return [tool_call, _request(by, session, elicitation_id, schema, mode)]
