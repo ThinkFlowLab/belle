@@ -48,11 +48,13 @@ class Wire:
 
     @contextlib.asynccontextmanager
     async def turn(
-        self, session: str, agent: str, body: Any, headers: Mapping[str, str]
+        self, session: str, agent: str, body: bytes, headers: Mapping[str, str]
     ) -> AsyncIterator[AsyncIterator[dict[str, Any]]]:
-        """Run a turn and yield its events. Leaving the block closes the stream, which stops the turn."""
+        """Run a turn on its encoded JSON body and yield its events. Leaving the block closes the stream, which
+        stops the turn."""
         path = f"/sessions/{session}/agent/{agent}"
-        async with self._stream("POST", path, json=body, headers=dict(headers)) as events:
+        headers = {**headers, "Content-Type": "application/json"}
+        async with self._stream("POST", path, content=body, headers=headers) as events:
             yield (event async for _, event in events)
 
     @contextlib.asynccontextmanager

@@ -198,6 +198,13 @@ def _arguments(raw: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def turn_body(request: TurnRequest, takes: frozenset[str], model: str, waiting: bool) -> bytes:
+    """The encoded body of a turn request. A turn whose message waits in the session's steer queue sends none."""
+    messages = [] if waiting else [message(request.text, request.files, takes)]
+    return json.dumps({"messages": messages, "model": model}, ensure_ascii=False, separators=(",", ":"),
+                      allow_nan=False).encode()
+
+
 def _content_types(model: Any) -> frozenset[str]:
     """The media types a model of the agent YAML takes, beside plain text."""
     declared = (model.get("capabilities") if isinstance(model, Mapping) else None) or {}
@@ -658,12 +665,15 @@ class DockerAgentBackend:
         binding = secrets.token_urlsafe(16)
         self._bindings[binding] = conversation
         try:
-            turn.session = await self._session(conversation)
-            headers = {TOKEN_HEADER: self._tool_server.token, TURN_HEADER: binding}
             # A turn stopped before it started has no stream to end it.
             ended = TurnEvent(EVENT_INTERRUPTED)
+            body = await self._body(request)
+            # A turn stopped while its body was encoded changes nothing: `_open` then returns at once.
+            if not turn.cancelled:
+                turn.session = await self._session(conversation)
+            headers = {TOKEN_HEADER: self._tool_server.token, TURN_HEADER: binding}
             try:
-                item = await self._open(turn, request, headers)
+                item = await self._open(turn, request, headers, body)
             except WireError:
                 if not await self._lost(conversation, turn.session):
                     raise
@@ -679,7 +689,7 @@ class DockerAgentBackend:
                         conversation,
                         turn.session,
                     )
-                    item = await self._open(turn, request, headers)
+                    item = await self._open(turn, request, headers, body)
             while item is not None:
                 if item is _CANCELLED:
                     ended = TurnEvent(EVENT_INTERRUPTED)
@@ -724,31 +734,45 @@ class DockerAgentBackend:
                 ended = replace(ended, data={**ended.data, NOT_STEERED: unread})
         yield ended
 
-    async def _open(self, turn: _Turn, request: TurnRequest, headers: Mapping[str, str]) -> Any:
-        """Prepare the turn's session and start its stream. Return the stream's first item, or None for a turn
-        stopped before it started.
+    async def _body(self, request: TurnRequest) -> bytes:
+        """The encoded body of the turn request, checked against the size limit.
+
+        Files make the body large, so it is encoded once per turn, off the event loop, and sent as measured.
+        """
+        # A model named for one turn stays on the session, so every turn names the one it runs on.
+        model = request.scope.model or self._default_model
+        body = await asyncio.to_thread(turn_body, request, self._content.get(model, frozenset({TEXT})), model, False)
+        # A message that waits in the session's steer queue is not sent again: `_open` checks the body it sends.
+        if request.request_id not in self._unread.get(request.conversation, ()):
+            self._check_size(body)
+        return body
+
+    def _check_size(self, body: bytes) -> None:
+        if len(body) > self._max_request_bytes:
+            raise ValueError(
+                f"Turn request is {len(body)} bytes, exceeding backends.docker_agent.max_request_bytes"
+                f" ({self._max_request_bytes}). Reduce the message or files, or increase this setting"
+                " and Docker Agent's --max-request-size. Nothing was submitted."
+            )
+
+    async def _open(self, turn: _Turn, request: TurnRequest, headers: Mapping[str, str], body: bytes) -> Any:
+        """Prepare the turn's session and start its stream with ``body``. Return the stream's first item, or None
+        for a turn stopped before it started.
 
         A call the server refuses before the stream opens raises its :class:`WireError`, and nothing has run.
         """
         conversation = request.conversation
+        if turn.cancelled:
+            return None
         await self._permit(turn.session, request.scope.tools)
         await self._answer_interrupted(conversation, turn.session)
         if turn.cancelled:
             return None
-        # A model named for one turn stays on the session, so every turn names the one it runs on.
-        model = request.scope.model or self._default_model
-        takes = self._content.get(model, frozenset({TEXT}))
         # Messages steered too late wait in the session, which gives them to the model before its first call. A
         # session made in place of a lost one holds none, so its turn sends the message.
-        waiting = request.request_id in self._unread.pop(conversation, ()) and await self._unread_count(turn)
-        body = {"messages": [] if waiting else [message(request.text, request.files, takes)], "model": model}
-        size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
-        if size > self._max_request_bytes:
-            raise ValueError(
-                f"Turn request is {size} bytes, exceeding backends.docker_agent.max_request_bytes"
-                f" ({self._max_request_bytes}). Reduce the message or files, or increase this setting"
-                " and Docker Agent's --max-request-size. Nothing was submitted."
-            )
+        if request.request_id in self._unread.pop(conversation, ()) and await self._unread_count(turn):
+            body = turn_body(request, frozenset(), request.scope.model or self._default_model, True)
+        self._check_size(body)
         # Recorded before the run, so that a run cut short by the end of this process counts too.
         self._settled(conversation, False)
         since = await self._log_position(turn)
@@ -793,7 +817,7 @@ class DockerAgentBackend:
             return 0
         return int((queue.get("steer") or {}).get("depth") or 0)
 
-    async def _pump(self, turn: _Turn, body: Any, headers: Mapping[str, str]) -> None:
+    async def _pump(self, turn: _Turn, body: bytes, headers: Mapping[str, str]) -> None:
         """Read the turn's stream into its queue, and mark its end. A stream that breaks ends like one cut short."""
         opened = False
         try:

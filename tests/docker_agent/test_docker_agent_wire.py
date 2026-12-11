@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import tempfile
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from belle_agent.backend import (
     DUPLICATE,
     EVENT_ACCEPTED,
     EVENT_FAILED,
+    EVENT_INTERRUPTED,
     EVENT_QUESTION,
     EVENT_STEP,
     EVENT_SUCCEEDED,
@@ -118,6 +120,8 @@ class FakeDockerAgent:
         self.history: dict[str, list[dict]] = {}
         self.calls: list[tuple[str, str, Any]] = []
         self.turn_headers: list[dict[str, str]] = []
+        #: The body of each turn request, refused ones too.
+        self.turn_bodies: list[bytes] = []
         self.created = 0
         #: How the server answers a steered message.
         self.steer_status = 202
@@ -201,6 +205,7 @@ class FakeDockerAgent:
                 return httpx.Response(404, json={"message": "no event source for session"})
             return _sse(connections.pop(0))
         if path.endswith("/agent/belle"):
+            self.turn_bodies.append(request.content)
             if path.split("/")[2] not in self.live or self.run_fails:
                 return httpx.Response(500, json={"message": "failed to run session: session not found"})
             self.turn_headers.append(dict(request.headers))
@@ -1141,6 +1146,87 @@ async def test_a_request_larger_than_the_operator_limit_is_refused_without_submi
     assert "Nothing was submitted" in refused[0].text
     (smaller,) = [body["messages"][0] for method, path, body in fake.calls if path.endswith("/agent/belle")]
     assert [part["type"] for part in smaller["multi_content"]] == ["text", "document"]
+
+
+@pytest.mark.parametrize("over", [0, 1])
+async def test_the_request_sent_is_the_one_measured_against_the_limit(over):
+    models = {"default": {"capabilities": {"image": True}}}
+    request = TurnRequest(conversation="c1", request_id="r1", text="see these", files=FILES)
+    size = len(adapter.turn_body(request, frozenset({"text/*", "image/*"}), "default", False))
+    fake = FakeDockerAgent(TEXT_TURN, models=models)
+    backend = await _started_backend(fake, max_request_bytes=size - over)
+    try:
+        events = await _events(backend, "see these", files=FILES)
+    finally:
+        await backend.close()
+
+    if over:
+        assert [event.kind for event in events] == [EVENT_FAILED]
+        assert f"Turn request is {size} bytes" in events[0].text
+    else:
+        assert (events[-1].kind, events[-1].text) == (EVENT_SUCCEEDED, "hello")
+        assert fake.turn_bodies == [adapter.turn_body(request, frozenset({"text/*", "image/*"}), "default", False)]
+        assert fake.turn_headers[0]["content-type"] == "application/json"
+
+
+async def test_a_refused_request_changes_nothing_in_the_session_or_the_steer_record():
+    fake = FakeDockerAgent(TEXT_TURN)
+    backend = await _started_backend(fake, max_request_bytes=300)
+    try:
+        await _events(backend, "first", request_id="r1")
+        backend._unread["c1"] = ["r0"]
+        before = len(fake.calls)
+        refused = await _events(backend, "x" * 400, request_id="r2")
+        assert backend._unread["c1"] == ["r0"]
+    finally:
+        await backend.close()
+
+    assert [event.kind for event in refused] == [EVENT_FAILED]
+    assert fake.calls[before:] == []
+
+
+async def test_a_turn_stopped_while_its_body_is_encoded_sends_nothing(monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    encode = adapter.turn_body
+
+    def slow(*args):
+        entered.set()
+        release.wait(10)
+        return encode(*args)
+
+    monkeypatch.setattr(adapter, "turn_body", slow)
+    fake = FakeDockerAgent(TEXT_TURN)
+    backend = await _started_backend(fake)
+    try:
+        task = asyncio.create_task(_events(backend))
+        await asyncio.to_thread(entered.wait, 10)
+        assert await backend.cancel("c1")
+        release.set()
+        events = await task
+    finally:
+        await backend.close()
+
+    assert [event.kind for event in events] == [EVENT_INTERRUPTED]
+    assert [call for call in fake.calls if call[0] != "GET"] == []
+
+
+async def test_a_turn_retried_in_a_new_session_sends_the_body_it_encoded_once(tmp_path, monkeypatch):
+    fake = FakeDockerAgent(TEXT_TURN, _in_session(TEXT_TURN, "s2"))
+    backend = await _started_backend(fake, state=tmp_path)
+    try:
+        await _events(backend, request_id="r1")
+        fake.live.clear()
+        encoded = []
+        encode = adapter.turn_body
+        monkeypatch.setattr(adapter, "turn_body", lambda *args: encoded.append(args) or encode(*args))
+        events = await _events(backend, "again", request_id="r2")
+    finally:
+        await backend.close()
+
+    assert (events[-1].kind, backend._sessions["c1"]) == (EVENT_SUCCEEDED, "s2")
+    assert len(encoded) == 1
+    lost, retried = fake.turn_bodies[1:]
+    assert lost == retried and json.loads(retried)["messages"][0]["content"] == "again"
 
 
 async def test_the_catalog_lists_the_yaml_models_default_first_the_packaged_skills_and_the_subagents():
